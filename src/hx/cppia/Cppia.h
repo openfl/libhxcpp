@@ -327,6 +327,17 @@ struct ScriptCallable : public CppiaDynamicExpr
 
    std::vector<CppiaStackVar *> captureVars;
    int                          captureSize;
+   // Where each captured variable is, set at link from captureVars, which a
+   //  closure copies by: made, from fromStackPos in the frame making it to
+   //  capturePos in itself, and run, from there to stackPos in its frame
+   struct CaptureCopy
+   {
+      int stackPos;
+      int capturePos;
+      int fromStackPos;
+      int size;
+   };
+   std::vector<CaptureCopy>     captureCopies;
 
    // What jitted code calling a closure of this function compares, interned by
    //  internCallSignature: the arguments' types, and those with the return type.

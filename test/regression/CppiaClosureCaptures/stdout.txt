@@ -1,0 +1,39 @@
+-- compiled
+kinds direct 0 s0 0 true 10 3 dyn 7 0.5 4294967298 0 | 15 s5 6.25 false 30 8 dyn 7 0.5 4294967303 3.75
+kinds through a dynamic 12 s4 5 true 20 7 dyn 7 0.5 4294967302 3
+kinds by reflection 6 s2 2.5 true 30 5 dyn 7 0.5 4294967300 1.5
+kinds from the host 0 s0 0 true 10 3 dyn 7 0.5 4294967298 0, 3 s1 1.25 false 20 4 dyn 7 0.5 4294967299 0.75, 6 s2 2.5 true 30 5 dyn 7 0.5 4294967300 1.5
+many direct 50650, from the host 50650
+written 107 107 01231 16, from the host 325 110 01231012 128
+void from the host 30, none captured 12
+floats from the host 5.625
+nested 28 114 42
+made in a loop c0:0:0 c1:3:1.5 c2:6:3 c3:9:4.5 c4:12:6 c5:15:7.5, from the host c4:0:0, c4:4:2
+method holder 4 103 2.5, from the host holder 3 106 0, holder 4 109 2.5, base 109
+after a collection 41031890
+-- script, JIT off
+kinds direct 0 s0 0 true 10 3 dyn 7 0.5 4294967298 0 | 15 s5 6.25 false 30 8 dyn 7 0.5 4294967303 3.75
+kinds through a dynamic 12 s4 5 true 20 7 dyn 7 0.5 4294967302 3
+kinds by reflection 6 s2 2.5 true 30 5 dyn 7 0.5 4294967300 1.5
+kinds from the host 0 s0 0 true 10 3 dyn 7 0.5 4294967298 0, 3 s1 1.25 false 20 4 dyn 7 0.5 4294967299 0.75, 6 s2 2.5 true 30 5 dyn 7 0.5 4294967300 1.5
+many direct 50650, from the host 50650
+written 107 107 01231 16, from the host 325 110 01231012 128
+void from the host 30, none captured 12
+floats from the host 5.625
+nested 28 114 42
+made in a loop c0:0:0 c1:3:1.5 c2:6:3 c3:9:4.5 c4:12:6 c5:15:7.5, from the host c4:0:0, c4:4:2
+method holder 4 103 2.5, from the host holder 3 106 0, holder 4 109 2.5, base 109
+after a collection 41031890
+-- script, JIT on
+kinds direct 0 s0 0 true 10 3 dyn 7 0.5 4294967298 0 | 15 s5 6.25 false 30 8 dyn 7 0.5 4294967303 3.75
+kinds through a dynamic 12 s4 5 true 20 7 dyn 7 0.5 4294967302 3
+kinds by reflection 6 s2 2.5 true 30 5 dyn 7 0.5 4294967300 1.5
+kinds from the host 0 s0 0 true 10 3 dyn 7 0.5 4294967298 0, 3 s1 1.25 false 20 4 dyn 7 0.5 4294967299 0.75, 6 s2 2.5 true 30 5 dyn 7 0.5 4294967300 1.5
+many direct 50650, from the host 50650
+written 107 107 01231 16, from the host 325 110 01231012 128
+void from the host 30, none captured 12
+floats from the host 5.625
+nested 28 114 42
+made in a loop c0:0:0 c1:3:1.5 c2:6:3 c3:9:4.5 c4:12:6 c5:15:7.5, from the host c4:0:0, c4:4:2
+method holder 4 103 2.5, from the host holder 3 106 0, holder 4 109 2.5, base 109
+after a collection 41031890

@@ -225,6 +225,13 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
 
    captureVars.swap(layout.captureVars);
    captureSize = layout.captureSize;
+   captureCopies.clear();
+   for(int i=0;i<captureVars.size();i++)
+   {
+      CppiaStackVar *var = captureVars[i];
+      CaptureCopy copy = { var->stackPos, var->capturePos, var->fromStackPos, sTypeSize[var->expressionType] };
+      captureCopies.push_back(copy);
+   }
 
    #ifdef HXCPP_STACK_SCRIPTABLE
    std::swap(varMap,layout.varMap);
@@ -930,6 +937,20 @@ void CppiaFunction::markLazy()
 //  without a dynamic_cast: every CppiaClosure has the vtable in hx::gScriptClosureVTable,
 //  which is set before main, below
 
+// One captured variable, of a size sTypeSize gives. Captures and frame slots can
+//  sit at any multiple of 4, so it copies bytes, but by a size the compiler knows
+//  where it can, which takes a move or two instead of a call
+static inline void copyCaptured(unsigned char *outTo, const unsigned char *inFrom, int inSize)
+{
+   switch(inSize)
+   {
+      case 4: memcpy(outTo, inFrom, 4); return;
+      case 8: memcpy(outTo, inFrom, 8); return;
+      case 16: memcpy(outTo, inFrom, 16); return;
+      default: memcpy(outTo, inFrom, inSize);
+   }
+}
+
 class CppiaClosure : public hx::Object
 {
 public:
@@ -947,12 +968,11 @@ public:
 
       *(hx::Object **)base = ctx->getThis(false);
 
-      for(int i=0;i<function->captureVars.size();i++)
-      {
-         CppiaStackVar *var = function->captureVars[i];
-         int size = sTypeSize[var->expressionType];
-         memcpy( base+var->capturePos, ctx->frame + var->fromStackPos, size );
-      }
+      const unsigned char *frame = ctx->frame;
+      const ScriptCallable::CaptureCopy *copy = function->captureCopies.data();
+      const ScriptCallable::CaptureCopy *end = copy + function->captureCopies.size();
+      for(; copy<end; copy++)
+         copyCaptured(base + copy->capturePos, frame + copy->fromStackPos, copy->size);
    }
 
    hx::Object **getThis() const
@@ -975,15 +995,13 @@ public:
    // Writes this and the captured variables into the frame at inFrame
    void enterFrame(unsigned char *inFrame)
    {
-      unsigned char *base = ((unsigned char *)this) + sizeof(CppiaClosure);
-      CppiaCtx::setSlot(inFrame, *(hx::Object **)base);
+      const unsigned char *base = ((unsigned char *)this) + sizeof(CppiaClosure);
+      CppiaCtx::setSlot(inFrame, *(hx::Object * const *)base);
 
-      for(int i=0;i<function->captureVars.size();i++)
-      {
-         CppiaStackVar *var = function->captureVars[i];
-         int size = sTypeSize[var->expressionType];
-         memcpy( inFrame+var->stackPos, base + var->capturePos, size);
-      }
+      const ScriptCallable::CaptureCopy *copy = function->captureCopies.data();
+      const ScriptCallable::CaptureCopy *end = copy + function->captureCopies.size();
+      for(; copy<end; copy++)
+         copyCaptured(inFrame + copy->stackPos, base + copy->capturePos, copy->size);
    }
 
    // Runs the function in the frame at ctx->frame, which holds a slot for this and
