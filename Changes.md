@@ -1,5 +1,5 @@
 
-libhxcpp 6.0.3 (unreleased)
+libhxcpp 6.0.3
 ------------------------------------------------------------
 
 * Fixed 6.0.2's enum checks refusing every value of an enum whose class was never registered, such as an extern enum written by hand in C++ with HX_DO_ENUM_RTTI: a switch on such a value, a typed catch of it or a cast to it threw Invalid Cast. Such an enum takes any enum value again, as it did before 6.0.2, and the enums Haxe generates still check for their own (Haxe's unit.issues.Issue10830)
