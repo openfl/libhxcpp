@@ -1893,6 +1893,10 @@ struct CallHaxe : public CppiaExpr
    bool   isSuper;
    // The class the script found the function on, to name it if it cannot link
    String className;
+   // For a call on a script class that extends the host class: that class, and
+   //  the method's slot in its script vtable, where a script override would be
+   CppiaClassInfo *receiverClass;
+   int    hostSlot;
 
    CallHaxe(CppiaExpr *inSrc,ScriptNamedFunction inFunction, CppiaExpr *inThis, Expressions &ioArgs, bool inIsStatic=false, bool inIsSuper = false, String inClassName = String() )
        : CppiaExpr(inSrc)
@@ -1903,7 +1907,26 @@ struct CallHaxe : public CppiaExpr
       isStatic = inIsStatic;
       isSuper = inIsSuper;
       className = inClassName;
+      receiverClass = 0;
+      hostSlot = -1;
    }
+
+   // A call of a host method on a script class whose host class is inHostClass
+   void setReceiver(CppiaClassInfo *inClass, HaxeNativeClass *inHostClass)
+   {
+      if (!inClass || !inHostClass || isStatic || isSuper || !function.superExecute || !function.name)
+         return;
+      std::vector<std::string> table;
+      inHostClass->addVtableEntries(table);
+      for(int i=0;i<table.size();i++)
+         if (table[i]==function.name)
+         {
+            receiverClass = inClass;
+            hostSlot = i;
+            return;
+         }
+   }
+
    ExprType getType() HXCPP_OVERRIDE { return returnType; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
@@ -2098,7 +2121,29 @@ struct CallHaxe : public CppiaExpr
       compiler->add( sJitCtxFrame, sJitFrame.as(jtPointer), JitVal(framePos) );
 
       void *func = (void *) ( isSuper ? function.superExecute : function.execute);
-      compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
+
+      // The script class's objects are host objects of one C++ class, whose method
+      //  checks the script vtable for an override before it runs the host's. An
+      //  object of that class whose script classes do not override the method has
+      //  the host's called directly, as a super call calls it
+      void *hostVTable = receiverClass && hostSlot>=0 ? receiverClass->getHaxeBaseVTable() : 0;
+      if (hostVTable)
+      {
+         compiler->move(sJitTemp0.as(jtPointer), JitFramePos(framePos).as(jtPointer));
+         JumpId isNull = compiler->compare(cmpP_EQUAL, sJitTemp0.as(jtPointer), (void *)0);
+         JumpId otherClass = compiler->compare(cmpP_NOT_EQUAL, sJitTemp0.star(jtPointer, 0), hostVTable);
+         compiler->move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer, receiverClass->getScriptVTableOffset()));
+         JumpId overridden = compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.star(jtPointer, hostSlot*(int)sizeof(void *)), (void *)0);
+         compiler->callNative( (void *)tryCallHaxe, JitVal((void *)function.superExecute), sJitCtx );
+         JumpId called = compiler->jump();
+         compiler->comeFrom(isNull);
+         compiler->comeFrom(otherClass);
+         compiler->comeFrom(overridden);
+         compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
+         compiler->comeFrom(called);
+      }
+      else
+         compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
 
       genFunctionResult(compiler, inDest, destType, returnType, isBoolInt());
    }
@@ -4027,7 +4072,9 @@ struct CallMember : public CppiaExpr
                CPPIALOG("Warning - calling super host '%s' from cppia can lead to infinte recursion\n", field.utf8_str());
 
             //CPPIALOG(" found function %s\n", func.signature );
-            replace = new CallHaxe( this, func, thisExpr, args, false, callSuperField && func.superExecute, type->name);
+            CallHaxe *call = new CallHaxe( this, func, thisExpr, args, false, callSuperField && func.superExecute, type->name);
+            call->setReceiver(type->cppiaClass, type->haxeBase);
+            replace = call;
          }
       }
 

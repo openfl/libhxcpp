@@ -23,6 +23,7 @@ CppiaHostArgs: processes
 CppiaHostFunctionOrder: its host is the first --next section, which -D emscripten does not reach
 CppiaHostMismatch: its host is the first --next section, which -D emscripten does not reach, and it checks jitted code, and Emscripten has no cppia JIT
 CppiaJitBuiltins: threads
+CppiaJitHostMethods: its host is the first --next section, which -D emscripten does not reach
 CppiaJitThrowNull: its host is the first --next section, which -D emscripten does not reach
 CppiaLazyJit: threads, and Emscripten has no cppia JIT
 CppiaMalformedLoads: compares the cppia JIT, which Emscripten has not
