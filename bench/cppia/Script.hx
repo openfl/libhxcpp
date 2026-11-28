@@ -14,6 +14,7 @@ class Script {
 			case "bunny_update": new BunnyUpdate();
 			case "openfl_frame": new OpenflFrame();
 			case "call_by_name": new CallByName();
+			case "host_sort": new HostSort();
 			default: throw 'Unknown CPPIA workload ${CppiaBridge.name}';
 		};
 	}
@@ -330,6 +331,32 @@ class CallByName implements CppiaWorkload {
 			var slot = i % values.length;
 			values[slot] = values[slot] * 0.5 + (i & 255);
 			sum += Std.int(values[slot]);
+		}
+		return sum;
+	}
+}
+
+// Array.sort, which is host code, sorting a script's Ints with a comparator the
+// script gives it, as a game sorts its own values by a key
+class HostSort implements CppiaWorkload {
+	final values:Array<Int>;
+
+	public function new() {
+		var seed = 1;
+		values = [
+			for (i in 0...1000) {
+				seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+				seed % 100000;
+			}
+		];
+	}
+
+	public function run():Int {
+		var sum = 0;
+		for (r in 0...10) {
+			var sorted = values.copy();
+			sorted.sort(function(a:Int, b:Int):Int return a - b);
+			sum = (sum * 31 + sorted[r * 97]) | 0;
 		}
 		return sum;
 	}

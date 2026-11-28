@@ -18,5 +18,6 @@ class CppiaWorkloads {
 		{name: "bunny_update", unit: "bunny updates", ops: 20000, reps: 10},
 		{name: "openfl_frame", unit: "object frames", ops: 10000, reps: 5},
 		{name: "call_by_name", unit: "calls", ops: 400000, reps: 5},
+		{name: "host_sort", unit: "sorted elements", ops: 10000, reps: 5},
 	];
 }
