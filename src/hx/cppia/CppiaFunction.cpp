@@ -36,6 +36,7 @@ ScriptCallable::ScriptCallable(CppiaStream &stream)
    captureSize = 0;
    callSigArgs = 0;
    callSigFull = 0;
+   typedCallMatch = -1;
    hasDefaults = false;
    staticEntry = false;
    #ifdef CPPIA_JIT
@@ -65,6 +66,7 @@ ScriptCallable::ScriptCallable(CppiaExpr *inBody) : CppiaDynamicExpr(inBody)
    captureSize = 0;
    callSigArgs = 0;
    callSigFull = 0;
+   typedCallMatch = -1;
    hasDefaults = false;
    body = inBody;
    data = 0;
@@ -103,6 +105,7 @@ ScriptCallable::ScriptCallable(CppiaModule &inModule,ScriptNamedFunction *inFunc
    captureSize = 0;
    callSigArgs = 0;
    callSigFull = 0;
+   typedCallMatch = -1;
    hasDefaults = false;
    //body = inBody;
    data = 0;
@@ -244,6 +247,27 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
    signature += ")";
    callSigArgs = internCallSignature(signature);
    callSigFull = internCallSignature(signature + callReturnCode(returnType));
+
+   // An array argument takes an object converted, which a typed call does not give
+   typedCallMatch = -1;
+   if (args.size()<=hx::typedCallMaxArgs)
+   {
+      typedCallMatch = (int)args.size();
+      for(int a=0;a<args.size();a++)
+      {
+         int kind = 7;
+         switch(args[a].argType)
+         {
+            case etInt: kind = hx::typedCallInt; break;
+            case etFloat: kind = hx::typedCallFloat; break;
+            case etString: kind = hx::typedCallString; break;
+            default:
+               if (!args[a].type || args[a].type->arrayType==arrNotArray)
+                  kind = hx::typedCallObject;
+         }
+         typedCallMatch |= kind << (4 + 3*a);
+      }
+   }
 
    position.className = className;
    position.functionName = functionName;
@@ -902,10 +926,9 @@ void CppiaFunction::markLazy()
 
 
 
-// The vtable every CppiaClosure has, which each stores as it is made, so a call can
-//  tell a script closure from another function object by its first word, without a
-//  dynamic_cast. Nothing can be a closure while this is still null
-static std::atomic<void *> sClosureVTable(0);
+// A call tells a script closure from another function object by its first word,
+//  without a dynamic_cast: every CppiaClosure has the vtable in hx::gScriptClosureVTable,
+//  which is set before main, below
 
 class CppiaClosure : public hx::Object
 {
@@ -919,7 +942,6 @@ public:
    CppiaClosure(CppiaCtx *ctx, ScriptCallable *inFunction)
    {
       function = inFunction;
-      noteVTable();
 
       unsigned char *base = ((unsigned char *)this) + sizeof(CppiaClosure);
 
@@ -943,16 +965,11 @@ public:
    CppiaClosure(hx::Object *inThis, ScriptCallable *inFunction)
    {
       function = inFunction;
-      noteVTable();
       *getThis() = inThis;
    }
 
-   void noteVTable()
-   {
-      void *vtable = *(void **)this;
-      if (sClosureVTable.load(std::memory_order_relaxed)!=vtable)
-         sClosureVTable.store(vtable, std::memory_order_relaxed);
-   }
+   // Only for reading the vtable from: it has no function, nor room for this
+   CppiaClosure() : function(0) { }
 
 
    // Writes this and the captured variables into the frame at inFrame
@@ -1071,6 +1088,144 @@ public:
 
 
 
+   // An argument of a typed call that the function does not take as its own type:
+   //  an Int, Float or Bool goes in as it is where the function takes it as that, as
+   //  does a String the function takes as a String, and anything else goes in as
+   //  pushArgDynamic has the Dynamic that __run would have been given, so the frame
+   //  holds the same values
+   void pushTypedArg(CppiaCtx *ctx, int a, int inKind, const hx::TypedCallArg &inArg)
+   {
+      if (a>=function->args.size())
+         return;
+
+      ExprType type = function->args[a].argType;
+      switch(inKind)
+      {
+         case hx::typedCallInt:
+            if (type==etInt)
+               ctx->pushInt(inArg.intValue);
+            else if (type==etFloat)
+               ctx->pushFloat(inArg.intValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(inArg.intValue));
+            return;
+         case hx::typedCallBool:
+            if (type==etInt)
+               ctx->pushInt(inArg.boolValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(inArg.boolValue));
+            return;
+         case hx::typedCallFloat:
+            if (type==etFloat)
+               ctx->pushFloat(inArg.floatValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(inArg.floatValue));
+            return;
+         case hx::typedCallString:
+            if (type==etString)
+               ctx->pushString(*inArg.stringValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(*inArg.stringValue));
+            return;
+         default:
+            pushArgDynamic(ctx,a,Dynamic(inArg.objectValue));
+      }
+   }
+
+   // The result of a typed call, which wants inKind: as the function left it where
+   //  that is the kind wanted, and otherwise boxed as __run returns it and converted
+   //  as hx::callFunction converts that
+   void writeTypedResult(CppiaCtx *ctx, int inKind, void *outResult)
+   {
+      ExprType type = function->returnType;
+      switch(inKind)
+      {
+         case hx::typedCallVoid:
+            return;
+         case hx::typedCallInt:
+            // A Bool is boxed as one, which gives 1 for any value but 0
+            if (type==etInt)
+               *(int *)outResult = function->isBoolReturn ? (ctx->getInt()!=0) : ctx->getInt();
+            else
+               *(int *)outResult = hx::TypedCallResultOf<int>::convert(boxResult(ctx,function));
+            return;
+         case hx::typedCallBool:
+            if (type==etInt)
+               *(bool *)outResult = ctx->getInt()!=0;
+            else
+               *(bool *)outResult = hx::TypedCallResultOf<bool>::convert(boxResult(ctx,function));
+            return;
+         case hx::typedCallFloat:
+            if (type==etFloat)
+               *(double *)outResult = ctx->getFloat();
+            else
+               *(double *)outResult = hx::TypedCallResultOf<double>::convert(boxResult(ctx,function));
+            return;
+         case hx::typedCallString:
+            if (type==etString)
+               *(String *)outResult = ctx->getString();
+            else
+               *(String *)outResult = hx::TypedCallResultOf<String>::convert(boxResult(ctx,function));
+            return;
+         default:
+            *(hx::Object **)outResult = boxResult(ctx,function);
+      }
+   }
+
+   // A call from host code through hx::callFunction (hx/TypedCall.h). When the
+   //  function takes exactly these arguments and is compiled, it runs as jitted code
+   //  calling a closure directly runs it: the arguments into a new frame as they are,
+   //  the captured variables after them, and its code called. Otherwise each argument
+   //  goes in as pushTypedArg has it, and the function runs as __run runs it
+   static void typedCall(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      CppiaClosure *closure = (CppiaClosure *)inClosure;
+      ScriptCallable *function = closure->function;
+      CppiaCtx *ctx = CppiaCtx::getCurrent();
+      AutoStack aut(ctx);
+      int count = inKinds & 15;
+      int resultKind = (inKinds>>28) & 7;
+
+      #ifdef CPPIA_JIT
+      CppiaFunc code;
+      unsigned char *frame = ctx->pointer;
+      if (function->typedCallMatch==inMatch && (code = function->getCompiled())!=0 &&
+            frame + function->stackSize <= ctx->stackEnd)
+      {
+         ctx->push( (hx::Object *)0 );
+         for(int a=0; a<count; a++)
+         {
+            const hx::TypedCallArg &arg = inArgs[a];
+            switch( (inKinds>>(4+3*a)) & 7 )
+            {
+               case hx::typedCallInt: ctx->pushInt(arg.intValue); break;
+               case hx::typedCallBool: ctx->pushInt(arg.boolValue); break;
+               case hx::typedCallFloat: ctx->pushFloat(arg.floatValue); break;
+               case hx::typedCallString: ctx->pushString(*arg.stringValue); break;
+               default: ctx->pushObject(arg.objectValue);
+            }
+         }
+         closure->enterFrame(frame);
+         code(ctx);
+         ctx->frame = frame;
+         if (ctx->exception)
+         {
+            Dynamic caught = fromPendingException(ctx->exception);
+            ctx->exception = nullptr;
+            HX_STACK_DO_THROW(caught);
+         }
+         closure->writeTypedResult(ctx, resultKind, outResult);
+         return;
+      }
+      #endif
+
+      ctx->pointer += sizeof(hx::Object *);
+      for(int a=0; a<count; a++)
+         closure->pushTypedArg(ctx, a, (inKinds>>(4+3*a)) & 7, inArgs[a]);
+      closure->runInFrame(ctx, count, true);
+      closure->writeTypedResult(ctx, resultKind, outResult);
+   }
+
    Dynamic __Run(const Array<Dynamic> &inArgs) HXCPP_OVERRIDE
    {
       CppiaCtx *ctx = CppiaCtx::getCurrent();
@@ -1186,6 +1341,17 @@ public:
    String toString() HXCPP_OVERRIDE { return HX_CSTRING("function"); }
 };
 
+// Before main, as the inline calls in hx/TypedCall.h read these without a lock
+static struct PublishScriptClosure
+{
+   PublishScriptClosure()
+   {
+      CppiaClosure probe;
+      hx::gScriptClosureVTable = *(void **)&probe;
+      hx::gScriptClosureTypedCall = CppiaClosure::typedCall;
+   }
+} sPublishScriptClosure;
+
 hx::Object * CPPIA_CALL createClosure(CppiaCtx *ctx, ScriptCallable *inFunction)
 {
    return new (inFunction->captureSize) CppiaClosure(ctx,inFunction);
@@ -1212,8 +1378,7 @@ ScriptCallable *getClosureFunction(hx::Object *inObj)
 
 ScriptCallable *scriptClosureTarget(hx::Object *inFunction)
 {
-   void *vtable = sClosureVTable.load(std::memory_order_relaxed);
-   if (!inFunction || !vtable || *(void **)inFunction!=vtable)
+   if (!inFunction || *(void **)inFunction!=hx::gScriptClosureVTable)
       return 0;
    return ((CppiaClosure *)inFunction)->function;
 }
@@ -1231,8 +1396,7 @@ hx::Object *boxScriptClosureResult(CppiaCtx *ctx, ScriptCallable *inFunction)
 #ifdef CPPIA_JIT
 CppiaFunc SLJIT_FUNC enterScriptClosure(CppiaCtx *ctx, hx::Object *inFunction, int inSignature)
 {
-   void *vtable = sClosureVTable.load(std::memory_order_relaxed);
-   if (!inFunction || !vtable || *(void **)inFunction!=vtable)
+   if (!inFunction || *(void **)inFunction!=hx::gScriptClosureVTable)
       return 0;
    CppiaClosure *closure = (CppiaClosure *)inFunction;
    ScriptCallable *function = closure->function;

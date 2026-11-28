@@ -333,6 +333,9 @@ struct ScriptCallable : public CppiaDynamicExpr
    //  0 for a function a closure cannot be made of
    int callSigArgs;
    int callSigFull;
+   // What a typed call from host code compares, hx::TypedCallSignature's match code
+   //  for a call of exactly these arguments; -1 for one no such call can match
+   int typedCallMatch;
 
 
    ScriptCallable(CppiaStream &stream);

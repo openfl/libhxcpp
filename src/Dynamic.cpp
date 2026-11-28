@@ -27,6 +27,12 @@ hx::Class __ObjcClass;
 #endif
 
 
+// Filled in by the cppia runtime's static initialisation, before anything can call a
+// script closure; see hx/TypedCall.h
+void *gScriptClosureVTable = 0;
+ScriptClosureTypedCall gScriptClosureTypedCall = 0;
+
+
 hx::Class &GetBoolClass() { return __BoolClass; }
 hx::Class &GetIntClass() { return __IntClass; }
 hx::Class &GetFloatClass() { return __FloatClass; }
