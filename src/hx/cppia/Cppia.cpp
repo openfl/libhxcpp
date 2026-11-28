@@ -2201,6 +2201,16 @@ struct CallStatic : public CppiaExpr
             //CPPIALOG("INFO %s -> %p\n", field.out_str(),  info);
             // TODO - create proper glue for static functions
             Dynamic func = type->haxeClass.mPtr->__Field( field, HX_PROP_NEVER );
+            #ifdef HX_SCRIPT_STATIC_STUBS
+            // A function the host gives no binding for, such as one of an abstract's
+            //  implementation class, is called through the typed entry its wrapper
+            //  registered, as a binding is, when there is one for these arguments
+            StackExecute execute = 0;
+            const char *signature = 0;
+            if (func.mPtr && FindScriptStaticStub(func.mPtr, execute, signature) && (int)strlen(signature)-1==(int)args.size())
+               replace = new CallHaxe( this, ScriptNamedFunction(0, execute, signature, true), 0, args, true, false, type->name );
+            else
+            #endif
             if (func.mPtr)
             {
                replace = new CallDynamicFunction(inModule, this, func, args );

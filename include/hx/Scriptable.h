@@ -2,6 +2,7 @@
 #define INCLUDED_HX_SCRIPTABLE
 
 #include <typeinfo>
+#include <type_traits>
 #include <string.h>
 #ifdef __clang__
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
@@ -128,6 +129,186 @@ enum SignatureChar
    sigString = 's',
    sigObject = 'o',
 };
+
+
+// A typed entry for a static function a script calls by name: one of a class
+//  the host gives no binding for, such as an abstract's implementation class.
+//  STATIC_HX_DEFINE_DYNAMIC_FUNC registers one for each static function's
+//  Dynamic wrapper as it is first asked for, and a script calling the function
+//  then reads and writes the values in its frame as a binding does. A type the
+//  frame has no slot of its own for goes through Dynamic, as the wrapper
+//  converts it
+#if defined(_MSC_VER) ? (_MSC_VER >= 1900) : (__cplusplus >= 201103L)
+
+#define HX_SCRIPT_STATIC_STUBS 1
+
+struct ScriptStubInfo;
+// Registers the entry, if it has one, for the Dynamic wrapper inThunk
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool RegisterScriptStaticStub(void *inThunk, const ScriptStubInfo &inInfo);
+// The entry registered for the static function inFunction, if it is one with an entry
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool FindScriptStaticStub(hx::Object *inFunction, StackExecute &outExecute, const char *&outSignature);
+
+// How a frame holds a value of type T
+template<typename T> struct ScriptSlot
+{
+   enum { sig = sigObject, size = sizeof(hx::Object *) };
+   static inline T get(const unsigned char *inSlot)
+   {
+      ::Dynamic value( StackContext::getSlot<hx::Object *>(inSlot) );
+      return value;
+   }
+   static inline void put(StackContext *ctx, const T &inValue)
+   {
+      ::Dynamic value = inValue;
+      ctx->returnObject(value);
+   }
+};
+template<> struct ScriptSlot<int>
+{
+   enum { sig = sigInt, size = sizeof(int) };
+   static inline int get(const unsigned char *inSlot) { return StackContext::getSlot<int>(inSlot); }
+   static inline void put(StackContext *ctx, int inValue) { ctx->returnInt(inValue); }
+};
+template<> struct ScriptSlot<bool>
+{
+   enum { sig = sigBool, size = sizeof(int) };
+   static inline bool get(const unsigned char *inSlot) { return StackContext::getSlot<int>(inSlot)!=0; }
+   static inline void put(StackContext *ctx, bool inValue) { ctx->returnInt(inValue ? 1 : 0); }
+};
+template<> struct ScriptSlot<double>
+{
+   enum { sig = sigFloat, size = sizeof(double) };
+   static inline double get(const unsigned char *inSlot) { return StackContext::getSlot<double>(inSlot); }
+   static inline void put(StackContext *ctx, double inValue) { ctx->returnFloat(inValue); }
+};
+template<> struct ScriptSlot<float>
+{
+   enum { sig = sigFloat, size = sizeof(double) };
+   static inline float get(const unsigned char *inSlot) { return (float)StackContext::getSlot<double>(inSlot); }
+   static inline void put(StackContext *ctx, float inValue) { ctx->returnFloat(inValue); }
+};
+template<> struct ScriptSlot< ::String >
+{
+   enum { sig = sigString, size = sizeof(::String) };
+   static inline ::String get(const unsigned char *inSlot) { return StackContext::getSlot< ::String >(inSlot); }
+   static inline void put(StackContext *ctx, const ::String &inValue) { ctx->returnString(inValue); }
+};
+
+// An array of the element type wanted is passed as it is. A conversion from
+//  Dynamic finds that with a dynamic_cast, which costs more than the call it is
+//  for, so an exact one is known by its vtable and anything else is converted
+//  as the wrapper converts it
+template<typename E> struct ScriptSlot< ::Array<E> >
+{
+   enum { sig = sigObject, size = sizeof(hx::Object *) };
+   static inline ::Array<E> get(const unsigned char *inSlot)
+   {
+      hx::Object *ptr = StackContext::getSlot<hx::Object *>(inSlot);
+      static void *exact = *(void **)( ::Array_obj<E>::__new(0,0).mPtr );
+      if (ptr && *(void **)ptr==exact)
+         return ::Array<E>( (::Array_obj<E> *)ptr );
+      ::Dynamic value(ptr);
+      return value;
+   }
+   static inline void put(StackContext *ctx, const ::Array<E> &inValue)
+   {
+      ::Dynamic value = inValue;
+      ctx->returnObject(value);
+   }
+};
+
+template<typename T> struct ScriptPlain { typedef typename std::remove_cv<typename std::remove_reference<T>::type>::type type; };
+
+// The type of argument K, and the offset of its slot from the first
+template<int K, typename A0, typename... A> struct ScriptArgAt
+{
+   typedef typename ScriptArgAt<K-1, A...>::type type;
+   enum { offset = ScriptSlot<typename ScriptPlain<A0>::type>::size + ScriptArgAt<K-1, A...>::offset };
+};
+template<typename A0, typename... A> struct ScriptArgAt<0, A0, A...>
+{
+   typedef typename ScriptPlain<A0>::type type;
+   enum { offset = 0 };
+};
+
+template<int... I> struct ScriptIndices { };
+template<int N, int... I> struct ScriptMakeIndices : ScriptMakeIndices<N-1, N-1, I...> { };
+template<int... I> struct ScriptMakeIndices<0, I...> { typedef ScriptIndices<I...> type; };
+
+template<typename F, F inFunction> struct ScriptStaticStub;
+
+template<typename R, typename... A, R (*inFunction)(A...)>
+struct ScriptStaticStub<R (*)(A...), inFunction>
+{
+   // The arguments start after the frame's slot for this, which a static leaves empty
+   template<int... I>
+   static inline R call(const unsigned char *inArgs, ScriptIndices<I...>)
+   {
+      return inFunction( ScriptSlot<typename ScriptArgAt<I, A...>::type>::get(inArgs + ScriptArgAt<I, A...>::offset)... );
+   }
+   static void CPPIA_CALL execute(StackContext *ctx)
+   {
+      ScriptSlot<typename ScriptPlain<R>::type>::put(ctx,
+         call(ctx->frame + sizeof(hx::Object *), typename ScriptMakeIndices<(int)sizeof...(A)>::type()) );
+   }
+   static const char *signature()
+   {
+      static const char sig[] = { (char)ScriptSlot<typename ScriptPlain<R>::type>::sig, (char)ScriptSlot<typename ScriptPlain<A>::type>::sig..., 0 };
+      return sig;
+   }
+};
+
+template<typename... A, void (*inFunction)(A...)>
+struct ScriptStaticStub<void (*)(A...), inFunction>
+{
+   template<int... I>
+   static inline void call(const unsigned char *inArgs, ScriptIndices<I...>)
+   {
+      inFunction( ScriptSlot<typename ScriptArgAt<I, A...>::type>::get(inArgs + ScriptArgAt<I, A...>::offset)... );
+   }
+   static void CPPIA_CALL execute(StackContext *ctx)
+   {
+      call(ctx->frame + sizeof(hx::Object *), typename ScriptMakeIndices<(int)sizeof...(A)>::type());
+   }
+   static const char *signature()
+   {
+      static const char sig[] = { (char)sigVoid, (char)ScriptSlot<typename ScriptPlain<A>::type>::sig..., 0 };
+      return sig;
+   }
+};
+
+struct ScriptStubInfo
+{
+   StackExecute execute;
+   const char *signature;
+};
+
+template<typename F, F inFunction>
+inline ScriptStubInfo scriptStubInfo()
+{
+   ScriptStubInfo info = { &ScriptStaticStub<F, inFunction>::execute, ScriptStaticStub<F, inFunction>::signature() };
+   return info;
+}
+
+// Each static function gets a probe, at namespace scope, whose get finds its
+//  entry. A name with overloads, as some hand-written classes have, has no one
+//  address to take, so it gets none and keeps the wrapper alone
+#define HX_SCRIPT_STATIC_STUB_PROBE(class,func) \
+struct __hx_stub_##class##func \
+{ \
+   template<typename T> static auto get(int) -> decltype(&T::func, ::hx::ScriptStubInfo()) \
+      { return ::hx::scriptStubInfo<decltype(&T::func), &T::func>(); } \
+   template<typename T> static ::hx::ScriptStubInfo get(...) \
+      { ::hx::ScriptStubInfo none = { 0, 0 }; return none; } \
+};
+
+#define HX_SCRIPT_STATIC_STUB(class,func,thunk) \
+   static bool __hx_script_stub = ::hx::RegisterScriptStaticStub( (void *)thunk, __hx_stub_##class##func::get<class>(0) ); \
+   (void)__hx_script_stub;
+
+#endif
 
 
 

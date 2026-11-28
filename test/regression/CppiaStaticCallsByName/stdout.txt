@@ -1,0 +1,36 @@
+-- compiled
+length and elements 5 95 4 20
+String and Bool n5 N5 true
+arrays 406 0 6
+Dynamic [1,1000,2.5,s,true,null,[7]]
+optional -1 7 -1
+Float32 2.5 6
+six 1 2.5 c true -5 0.125
+Int64 8589934596 -42
+throws [0,1,too big 2,too big 3]
+Void 0 0 5
+many calls 5071682
+-- script, JIT off
+length and elements 5 95 4 20
+String and Bool n5 N5 true
+arrays 406 0 6
+Dynamic [1,1000,2.5,s,true,null,[7]]
+optional -1 7 -1
+Float32 2.5 6
+six 1 2.5 c true -5 0.125
+Int64 8589934596 -42
+throws [0,1,too big 2,too big 3]
+Void 0 0 5
+many calls 5071682
+-- script, JIT on
+length and elements 5 95 4 20
+String and Bool n5 N5 true
+arrays 406 0 6
+Dynamic [1,1000,2.5,s,true,null,[7]]
+optional -1 7 -1
+Float32 2.5 6
+six 1 2.5 c true -5 0.125
+Int64 8589934596 -42
+throws [0,1,too big 2,too big 3]
+Void 0 0 5
+many calls 5071682

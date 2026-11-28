@@ -608,8 +608,10 @@ static ::Dynamic __##class##func() \
 { \
       ret class::func(); return  ::Dynamic(); \
 }; \
+HX_SCRIPT_STATIC_STUB_PROBE(class,func) \
  ::Dynamic class::func##_dyn() \
 {\
+   HX_SCRIPT_STATIC_STUB(class,func,__##class##func) \
    return  ::hx::CreateStaticFunction0(#func,__##class##func); \
 }
 
@@ -619,8 +621,10 @@ static ::Dynamic __##class##func(dynamic_arg_list) \
 { \
       ret class::func(arg_list); return  ::Dynamic(); \
 }; \
+HX_SCRIPT_STATIC_STUB_PROBE(class,func) \
  ::Dynamic class::func##_dyn() \
 {\
+   HX_SCRIPT_STATIC_STUB(class,func,__##class##func) \
    return  ::hx::CreateStaticFunction##N(#func,__##class##func); \
 }
 
@@ -630,8 +634,10 @@ static ::Dynamic __##class##func(const ::Array< ::Dynamic> &inArgs) \
 { \
       ret class::func(array_list); return  ::Dynamic(); \
 }; \
+HX_SCRIPT_STATIC_STUB_PROBE(class,func) \
  ::Dynamic class::func##_dyn() \
 {\
+   HX_SCRIPT_STATIC_STUB(class,func,__##class##func) \
    return  ::hx::CreateStaticFunctionVar(#func,__##class##func,N); \
 }
 

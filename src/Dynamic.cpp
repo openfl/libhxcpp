@@ -700,3 +700,69 @@ void Dynamic::__boot()
    Static(__ObjcClass) = hx::_hx_RegisterClass(HX_CSTRING("objc::BoxedType"),IsPointer,sNone,sNone, 0,0,&__ObjcClass );
 #endif
 }
+
+
+#ifdef HX_SCRIPT_STATIC_STUBS
+#include <mutex>
+#include <unordered_map>
+
+namespace hx
+{
+
+struct ScriptStaticStubEntry
+{
+   StackExecute execute;
+   const char *signature;
+};
+
+// Filled as wrappers are first asked for, on any thread, and read as scripts link
+static std::mutex &scriptStaticStubLock() { static std::mutex &lock = *new std::mutex(); return lock; }
+static std::unordered_map<void *, ScriptStaticStubEntry> &scriptStaticStubs()
+{
+   static std::unordered_map<void *, ScriptStaticStubEntry> &stubs = *new std::unordered_map<void *, ScriptStaticStubEntry>();
+   return stubs;
+}
+
+bool RegisterScriptStaticStub(void *inThunk, const ScriptStubInfo &inInfo)
+{
+   if (!inInfo.execute)
+      return false;
+   std::lock_guard<std::mutex> hold(scriptStaticStubLock());
+   ScriptStaticStubEntry entry = { inInfo.execute, inInfo.signature };
+   scriptStaticStubs()[inThunk] = entry;
+   return true;
+}
+
+// The Dynamic wrapper a static function object calls
+static void *staticFunctionThunk(hx::Object *inFunction)
+{
+   #define HX_STATIC_THUNK(N) \
+      if (CStaticFunction##N *f = dynamic_cast<CStaticFunction##N *>(inFunction)) \
+         return (void *)f->mFunction;
+   HX_STATIC_THUNK(0)
+   HX_STATIC_THUNK(1)
+   HX_STATIC_THUNK(2)
+   HX_STATIC_THUNK(3)
+   HX_STATIC_THUNK(4)
+   HX_STATIC_THUNK(5)
+   HX_STATIC_THUNK(Var)
+   #undef HX_STATIC_THUNK
+   return 0;
+}
+
+bool FindScriptStaticStub(hx::Object *inFunction, StackExecute &outExecute, const char *&outSignature)
+{
+   void *thunk = inFunction ? staticFunctionThunk(inFunction) : 0;
+   if (!thunk)
+      return false;
+   std::lock_guard<std::mutex> hold(scriptStaticStubLock());
+   std::unordered_map<void *, ScriptStaticStubEntry>::iterator it = scriptStaticStubs().find(thunk);
+   if (it==scriptStaticStubs().end())
+      return false;
+   outExecute = it->second.execute;
+   outSignature = it->second.signature;
+   return true;
+}
+
+} // end namespace hx
+#endif

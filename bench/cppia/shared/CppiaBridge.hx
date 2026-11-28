@@ -8,6 +8,9 @@ class CppiaBridge {
 	// Builds HostSprite into the host, for script classes to extend
 	public static var spriteClass:Class<HostSprite> = HostSprite;
 	public static var containerClass:Class<HostContainer> = HostContainer;
+	// Builds HostVector's implementation class into the host
+	public static function vector(count:Int):HostVector
+		return new HostVector(count);
 
 	@:noInline
 	public static function step(value:Int):Int {

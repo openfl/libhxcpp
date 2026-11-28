@@ -13,6 +13,7 @@ class Script {
 			case "native_callback": new NativeCallback();
 			case "bunny_update": new BunnyUpdate();
 			case "openfl_frame": new OpenflFrame();
+			case "call_by_name": new CallByName();
 			default: throw 'Unknown CPPIA workload ${CppiaBridge.name}';
 		};
 	}
@@ -313,5 +314,23 @@ class OpenflFrame implements CppiaWorkload {
 		for (i in 0...COUNT)
 			particles.push(spawn());
 		return HostContainer.runFrames(scene, FRAMES) + spins * 1000 + scene.numChildren;
+	}
+}
+
+// Calls a script makes by name: an abstract over a host type whose methods
+// the host gives no binding for, as openfl.Vector's are
+class CallByName implements CppiaWorkload {
+	final values = CppiaBridge.vector(1000);
+
+	public function new() {}
+
+	public function run():Int {
+		var sum = 0;
+		for (i in 0...100000) {
+			var slot = i % values.length;
+			values[slot] = values[slot] * 0.5 + (i & 255);
+			sum += Std.int(values[slot]);
+		}
+		return sum;
 	}
 }
