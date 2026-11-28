@@ -1226,6 +1226,23 @@ public:
       closure->writeTypedResult(ctx, resultKind, outResult);
    }
 
+   // For hx::scriptClosureResultKind: what the function returns, when it takes
+   //  exactly the arguments of inMatch
+   static int typedResult(hx::Object *inClosure, int inMatch)
+   {
+      ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+      if (function->typedCallMatch!=inMatch)
+         return -1;
+      switch(function->returnType)
+      {
+         case etInt: return function->isBoolReturn ? hx::typedCallBool : hx::typedCallInt;
+         case etFloat: return hx::typedCallFloat;
+         case etString: return hx::typedCallString;
+         case etObject: return hx::typedCallObject;
+         default: return hx::typedCallVoid;
+      }
+   }
+
    Dynamic __Run(const Array<Dynamic> &inArgs) HXCPP_OVERRIDE
    {
       CppiaCtx *ctx = CppiaCtx::getCurrent();
@@ -1349,6 +1366,7 @@ static struct PublishScriptClosure
       CppiaClosure probe;
       hx::gScriptClosureVTable = *(void **)&probe;
       hx::gScriptClosureTypedCall = CppiaClosure::typedCall;
+      hx::gScriptClosureTypedResult = CppiaClosure::typedResult;
    }
 } sPublishScriptClosure;
 

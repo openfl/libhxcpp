@@ -31,6 +31,7 @@ hx::Class __ObjcClass;
 // script closure; see hx/TypedCall.h
 void *gScriptClosureVTable = 0;
 ScriptClosureTypedCall gScriptClosureTypedCall = 0;
+ScriptClosureTypedResult gScriptClosureTypedResult = 0;
 
 
 hx::Class &GetBoolClass() { return __BoolClass; }

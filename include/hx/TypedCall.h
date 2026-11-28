@@ -196,6 +196,10 @@ enum { typedCallMaxArgs = 8 };
 typedef void (*ScriptClosureTypedCall)(hx::Object *inClosure, int inMatch, int inKinds, const TypedCallArg *inArgs, void *outResult);
 extern HXCPP_EXTERN_CLASS_ATTRIBUTES void *gScriptClosureVTable;
 extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureTypedCall gScriptClosureTypedCall;
+// The TypedCallKind of the result a script closure's function gives, when it takes
+// exactly the arguments of the match code inMatch, or -1
+typedef int (*ScriptClosureTypedResult)(hx::Object *inClosure, int inMatch);
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureTypedResult gScriptClosureTypedResult;
 
 #if (HXCPP_API_LEVEL<500)
 
@@ -294,6 +298,22 @@ inline TResult callFunction(const ::Dynamic &inFunction, TArgs &&... inArgs)
    if (!function)
       ::Dynamic::ThrowBadFunctionError();
    return TypedCaller<TResult, (sizeof...(TArgs)<=typedCallMaxArgs)>::call(function, std::forward<TArgs>(inArgs)...);
+}
+
+// The kind of result, a TypedCallKind, that inFunction gives when it is a script
+// closure whose function takes exactly arguments of the types TArgs, which
+// hx::callFunction then passes without boxing any; -1 for any other function value.
+// For code that would box arguments once to make many calls, such as Array.sort
+template<typename... TArgs>
+inline int scriptClosureResultKind(const ::Dynamic &inFunction)
+{
+   static_assert(sizeof...(TArgs)<=typedCallMaxArgs, "a typed call takes the script path with at most typedCallMaxArgs arguments");
+   #ifdef HXCPP_SCRIPTABLE
+   hx::Object *function = inFunction.mPtr;
+   if (function && *(void **)function==gScriptClosureVTable)
+      return gScriptClosureTypedResult(function, TypedCallSignature<void, typename std::decay<TArgs>::type...>::match);
+   #endif
+   return -1;
 }
 
 #endif
