@@ -1308,6 +1308,83 @@ public:
       HX_STACK_DO_THROW(caught);
    }
 
+   // A run of typed calls (hx::TypedCallRun): what typedCall checks for its compiled
+   //  path, checked once, compiling a function the JIT left to its first call. The
+   //  state is the context, where its pointer and frame are, and the compiled code
+   static bool runBegin(hx::Object *inClosure, int inMatch, int inKinds, void **ioState)
+   {
+      #ifdef CPPIA_JIT
+      ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+      if (function->typedCallMatch!=inMatch)
+         return false;
+      CppiaFunc code = function->getCompiled();
+      if (!code && function->lazy)
+      {
+         function->compileLazy();
+         code = function->getCompiled();
+      }
+      if (!code)
+         return false;
+      CppiaCtx *ctx = CppiaCtx::getCurrent();
+      if (ctx->pointer + function->stackSize > ctx->stackEnd)
+         return false;
+      ioState[0] = ctx;
+      ioState[1] = (void *)code;
+      ioState[2] = (void *)(size_t)(unsigned int)inKinds;
+      ioState[3] = 0;
+      return true;
+      #else
+      return false;
+      #endif
+   }
+
+   // One call of a run: typedCall's compiled path, with its checks made. The frame
+   //  starts where the context's pointer is now, as each call's does, and the
+   //  context is as it was again before the call returns or throws
+   static void runCall(void *const *inState, hx::Object *inClosure, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      #ifdef CPPIA_JIT
+      CppiaClosure *closure = (CppiaClosure *)inClosure;
+      CppiaCtx *ctx = (CppiaCtx *)inState[0];
+      int kinds = (int)(size_t)inState[2];
+      unsigned char *pointer = ctx->pointer;
+      unsigned char *frame = ctx->frame;
+      if (pointer + closure->function->stackSize > ctx->stackEnd)
+      {
+         // Deeper than when the run began, as a call from inside the closure is
+         typedCall(inClosure, closure->function->typedCallMatch, kinds, inArgs, outResult);
+         return;
+      }
+      ctx->frame = pointer;
+      ctx->pointer = pointer + sizeof(hx::Object *);
+      int count = kinds & 15;
+      for(int a=0; a<count; a++)
+      {
+         const hx::TypedCallArg &arg = inArgs[a];
+         switch( (kinds>>(4+3*a)) & 7 )
+         {
+            case hx::typedCallInt: ctx->pushInt(arg.intValue); break;
+            case hx::typedCallBool: ctx->pushInt(arg.boolValue); break;
+            case hx::typedCallFloat: ctx->pushFloat(arg.floatValue); break;
+            case hx::typedCallString: ctx->pushString(*arg.stringValue); break;
+            default: ctx->pushObject(arg.objectValue);
+         }
+      }
+      closure->enterFrame(pointer);
+      ((CppiaFunc)inState[1])(ctx);
+      ctx->frame = pointer;
+      if (ctx->exception)
+      {
+         ctx->pointer = pointer;
+         ctx->frame = frame;
+         throwPending(ctx);
+      }
+      closure->writeTypedResult(ctx, (kinds>>28) & 7, outResult);
+      ctx->pointer = pointer;
+      ctx->frame = frame;
+      #endif
+   }
+
    // For hx::scriptClosureResultKind: what the function returns, when it takes
    //  exactly the arguments of inMatch
    static int typedResult(hx::Object *inClosure, int inMatch)
@@ -1449,6 +1526,8 @@ static struct PublishScriptClosure
       hx::gScriptClosureVTable = *(void **)&probe;
       hx::gScriptClosureTypedCall = CppiaClosure::typedCall;
       hx::gScriptClosureTypedResult = CppiaClosure::typedResult;
+      hx::gScriptClosureRunBegin = CppiaClosure::runBegin;
+      hx::gScriptClosureRunCall = CppiaClosure::runCall;
    }
 } sPublishScriptClosure;
 

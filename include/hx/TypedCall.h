@@ -200,6 +200,15 @@ extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureTypedCall gScriptClosureTypedC
 // exactly the arguments of the match code inMatch, or -1
 typedef int (*ScriptClosureTypedResult)(hx::Object *inClosure, int inMatch);
 extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureTypedResult gScriptClosureTypedResult;
+// A run of typed calls of one script closure (hx::TypedCallRun): begin checks once
+//  what a call through gScriptClosureTypedCall checks each time, and keeps in ioState
+//  what each call needs, false where the calls cannot go straight to compiled code;
+//  call then makes one such call. Either may be null, in a runtime without them
+typedef bool (*ScriptClosureRunBegin)(hx::Object *inClosure, int inMatch, int inKinds, void **ioState);
+typedef void (*ScriptClosureRunCall)(void *const *inState, hx::Object *inClosure, const TypedCallArg *inArgs, void *outResult);
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureRunBegin gScriptClosureRunBegin;
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureRunCall gScriptClosureRunCall;
+enum { typedCallRunState = 4 };
 
 #if (HXCPP_API_LEVEL<500)
 
@@ -315,6 +324,47 @@ inline int scriptClosureResultKind(const ::Dynamic &inFunction)
    #endif
    return -1;
 }
+
+// Calls of one function value with arguments of the types TArgs, for host code that
+// calls one many times, as Array.sort, map and filter do. Each call gives what
+// hx::callFunction gives. A script closure whose calls go straight to its compiled
+// code has that checked once, and each call then only puts the arguments and the
+// captured variables in its frame and runs it
+template<typename TResult, typename... TArgs>
+class TypedCallRun
+{
+   ::Dynamic mFunction;
+   void *mState[typedCallRunState];
+   bool mRun;
+
+public:
+   explicit TypedCallRun(const ::Dynamic &inFunction) : mFunction(inFunction), mRun(false)
+   {
+      static_assert(sizeof...(TArgs)<=typedCallMaxArgs, "a typed call takes the script path with at most typedCallMaxArgs arguments");
+      #ifdef HXCPP_SCRIPTABLE
+      hx::Object *function = inFunction.mPtr;
+      if (function && *(void **)function==gScriptClosureVTable && gScriptClosureRunBegin && gScriptClosureRunCall)
+      {
+         typedef TypedCallSignature<TResult, TArgs...> Signature;
+         mRun = gScriptClosureRunBegin(function, Signature::match, Signature::kinds, mState);
+      }
+      #endif
+   }
+
+   inline TResult operator()(const TArgs &... inArgs)
+   {
+      #ifdef HXCPP_SCRIPTABLE
+      if (mRun)
+      {
+         const TypedCallArg args[sizeof...(TArgs)+1] = { TypedCallArgOf<TArgs>::make(inArgs)... };
+         typename TypedCallResultOf<TResult>::Storage result;
+         gScriptClosureRunCall(mState, mFunction.mPtr, args, &result);
+         return TypedCallResultOf<TResult>::get(result);
+      }
+      #endif
+      return callFunction<TResult>(mFunction, inArgs...);
+   }
+};
 
 #endif
 

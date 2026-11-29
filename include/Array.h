@@ -1116,15 +1116,17 @@ public:
    //  its box
    struct TypedSorter
    {
-      Dynamic mFunc;
       bool    mIntResult;
+      // The comparisons, as runs of typed calls (hx/TypedCall.h)
+      hx::TypedCallRun<int, ELEM_, ELEM_> mInts;
+      hx::TypedCallRun< ::Dynamic, ELEM_, ELEM_> mDynamics;
 
-      TypedSorter(const Dynamic &inFunc, bool inIntResult) : mFunc(inFunc), mIntResult(inIntResult) { }
+      TypedSorter(const Dynamic &inFunc, bool inIntResult) : mIntResult(inIntResult), mInts(inFunc), mDynamics(inFunc) { }
       bool operator()(const ELEM_ &inA, const ELEM_ &inB)
       {
          if (mIntResult)
-            return hx::callFunction<int>(mFunc, inA, inB) < 0;
-         return hx::callFunction< ::Dynamic>(mFunc, inA, inB)->__ToInt() < 0;
+            return mInts(inA, inB) < 0;
+         return mDynamics(inA, inB)->__ToInt() < 0;
       }
    };
    void sortTypedValues(ELEM_ *ioData, int inFrom, int inTo, ELEM_ *ioBuffer, TypedSorter &inLess);
