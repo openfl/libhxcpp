@@ -1435,6 +1435,22 @@ public:
       emit_icall(SLJIT_ARGS1(W, P), t, getData(func));
    }
 
+   void callNativeArgs(void *func, int inArgTypes, int inIntArgs, int inFloatArgs) HXCPP_OVERRIDE
+   {
+      makesNativeCalls = true;
+      if (maxTempCount<inIntArgs)
+         maxTempCount = inIntArgs;
+      if (maxTempCount<1)
+         maxTempCount = 1;
+      int floats = inFloatArgs;
+      if ((inArgTypes & ((1<<SLJIT_ARG_SHIFT)-1))==SLJIT_ARG_TYPE_F64 && floats<1)
+         floats = 1;
+      if (maxFTempCount<floats)
+         maxFTempCount = floats;
+      if (compiler)
+         emit_call_native(func, inArgTypes);
+   }
+
    void callNative(void *func) HXCPP_OVERRIDE
    {
       makesNativeCalls = true;

@@ -424,6 +424,7 @@ static ::Dynamic __##class##func( ::hx::Object *inObj) \
 { \
       ret reinterpret_cast<class *>(inObj)->func(); return  ::Dynamic(); \
 }; \
+HX_SCRIPT_METHOD_ENTRY(class,func) \
  ::Dynamic class::func##_dyn() \
 {\
    return  ::hx::CreateMemberFunction0(#func,this,__##class##func); \
@@ -435,6 +436,7 @@ static ::Dynamic __##class##func( ::hx::Object *inObj, dynamic_arg_list) \
 { \
       ret reinterpret_cast<class *>(inObj)->func(arg_list); return  ::Dynamic(); \
 }; \
+HX_SCRIPT_METHOD_ENTRY(class,func) \
  ::Dynamic class::func##_dyn() \
 {\
    return  ::hx::CreateMemberFunction##N(#func,this,__##class##func); \

@@ -405,6 +405,10 @@ public:
    virtual void callNative(void *func, const JitVal &inArg0)=0;
    virtual void callNative(void *func, const JitVal &inArg0, const JitVal &inArg1)=0;
    virtual void callNative(void *func, const JitVal &inArg0, const JitVal &inArg1, const JitVal &inArg2)=0;
+   // Calls func with its arguments already in place, the integer and pointer ones
+   //  in SLJIT_R0 on and the floating ones in SLJIT_FR0 on, of the sljit types
+   //  inArgTypes names. The result is in sJitReturnReg, or sJitTempF0 for a Float
+   virtual void callNativeArgs(void *func, int inArgTypes, int inIntArgs, int inFloatArgs)=0;
 
 
 };

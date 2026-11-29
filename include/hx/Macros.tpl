@@ -17,6 +17,7 @@ static ::NS::Dynamic __##class##func(::hxNS::Object *inObj) \
 { \
       ret reinterpret_cast<class *>(inObj)->func(); return  ::NS::Dynamic(); \
 }; \
+HX_SCRIPT_METHOD_ENTRY(class,func) \
  ::NS::Dynamic class::func##_dyn() \
 {\
    return ::hxNS::CreateMemberFunction0(#func,this,__##class##func); \
@@ -28,6 +29,7 @@ static ::NS::Dynamic __##class##func(::hxNS::Object *inObj, dynamic_arg_list) \
 { \
       ret reinterpret_cast<class *>(inObj)->func(arg_list); return  ::NS::Dynamic(); \
 }; \
+HX_SCRIPT_METHOD_ENTRY(class,func) \
  ::NS::Dynamic class::func##_dyn() \
 {\
    return ::hxNS::CreateMemberFunction##N(#func,this,__##class##func); \

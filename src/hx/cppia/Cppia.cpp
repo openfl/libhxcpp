@@ -1900,6 +1900,11 @@ struct CallHaxe : public CppiaExpr
    //  the method's slot in its script vtable, where a script override would be
    CppiaClassInfo *receiverClass;
    int    hostSlot;
+   // The method's typed entries, which jitted code calls with the object and the
+   //  arguments in registers: one calling it virtually, as the stub does, and one
+   //  calling the host class's own, as the super stub does
+   void   *virtualEntry;
+   void   *superEntry;
 
    CallHaxe(CppiaExpr *inSrc,ScriptNamedFunction inFunction, CppiaExpr *inThis, Expressions &ioArgs, bool inIsStatic=false, bool inIsSuper = false, String inClassName = String() )
        : CppiaExpr(inSrc)
@@ -1912,6 +1917,21 @@ struct CallHaxe : public CppiaExpr
       className = inClassName;
       receiverClass = 0;
       hostSlot = -1;
+      virtualEntry = 0;
+      superEntry = 0;
+   }
+
+   // The typed entries of the method, found on the host class inHostClass
+   void setEntries(HaxeNativeClass *inHostClass)
+   {
+      if (!inHostClass || isStatic || !function.name || !function.signature)
+         return;
+      const ScriptMethodEntry *entry = inHostClass->findMethodEntry(function.name, function.signature);
+      if (entry)
+      {
+         virtualEntry = entry->virtualEntry;
+         superEntry = entry->superEntry;
+      }
    }
 
    // A call of a host method on a script class whose host class is inHostClass
@@ -2081,6 +2101,68 @@ struct CallHaxe : public CppiaExpr
       CATCH_NATIVE
    }
 
+   // Calls a typed entry with this and the arguments, which are in the frame at
+   //  framePos, in the registers their kinds take, and leaves the result in the
+   //  frame there, where a stub leaves one
+   void genEntryCall(CppiaCompiler *compiler, void *inEntry, int framePos)
+   {
+      const char *sig = function.signature;
+      int ints = 0;
+      int floats = 0;
+      int pos = framePos;
+      int argTypes = SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, 1);
+      compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
+      pos += sizeof(hx::Object *);
+      for(int a=1; sig[a]; a++)
+      {
+         switch(sig[a])
+         {
+            case sigInt:
+            case sigBool:
+               compiler->move(JitReg(SLJIT_R(ints++),jtInt), JitFramePos(pos).as(jtInt));
+               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_32, a+1);
+               pos += sizeof(int);
+               break;
+            case sigFloat:
+               compiler->move(JitReg(SLJIT_FR(floats++),jtFloat), JitFramePos(pos).as(jtFloat));
+               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_F64, a+1);
+               pos += sizeof(double);
+               break;
+            default:
+               compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
+               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, a+1);
+               pos += sizeof(hx::Object *);
+         }
+      }
+      switch(sig[0])
+      {
+         case sigInt: case sigBool: argTypes |= SLJIT_ARG_RETURN(SLJIT_ARG_TYPE_32); break;
+         case sigFloat: argTypes |= SLJIT_ARG_RETURN(SLJIT_ARG_TYPE_F64); break;
+         case sigObject: argTypes |= SLJIT_ARG_RETURN(SLJIT_ARG_TYPE_P); break;
+         default: argTypes |= SLJIT_ARG_RETURN(SLJIT_ARG_TYPE_RET_VOID);
+      }
+      compiler->callNativeArgs(inEntry, argTypes, ints, floats);
+      switch(sig[0])
+      {
+         case sigInt: case sigBool: compiler->move(JitFramePos(framePos).as(jtInt), sJitReturnReg.as(jtInt)); break;
+         case sigFloat: compiler->move(JitFramePos(framePos).as(jtFloat), sJitTempF0); break;
+         case sigObject: compiler->move(JitFramePos(framePos).as(jtPointer), sJitReturnReg.as(jtPointer)); break;
+         default: ;
+      }
+   }
+
+   // Whether a typed entry can take this call: no String, and at most three arguments
+   bool entryTakes() const
+   {
+      const char *sig = function.signature;
+      if (!sig || strlen(sig)>4)
+         return false;
+      for(const char *s=sig; *s; s++)
+         if (*s==sigString)
+            return false;
+      return true;
+   }
+
    void genCode(CppiaCompiler *compiler, const JitVal &inDest,ExprType destType) HXCPP_OVERRIDE
    {
       int framePos = compiler->getCurrentFrameSize();
@@ -2124,6 +2206,9 @@ struct CallHaxe : public CppiaExpr
       compiler->add( sJitCtxFrame, sJitFrame.as(jtPointer), JitVal(framePos) );
 
       void *func = (void *) ( isSuper ? function.superExecute : function.execute);
+      // The typed entry for the call as written: the host's own for a super call
+      bool entries = entryTakes();
+      void *entry = entries ? (isSuper ? superEntry : virtualEntry) : 0;
 
       // The script class's objects are host objects of one C++ class, whose method
       //  checks the script vtable for an override before it runs the host's. An
@@ -2137,14 +2222,22 @@ struct CallHaxe : public CppiaExpr
          JumpId otherClass = compiler->compare(cmpP_NOT_EQUAL, sJitTemp0.star(jtPointer, 0), hostVTable);
          compiler->move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer, receiverClass->getScriptVTableOffset()));
          JumpId overridden = compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.star(jtPointer, hostSlot*(int)sizeof(void *)), (void *)0);
-         compiler->callNative( (void *)tryCallHaxe, JitVal((void *)function.superExecute), sJitCtx );
+         if (entries && superEntry)
+            genEntryCall(compiler, superEntry, framePos);
+         else
+            compiler->callNative( (void *)tryCallHaxe, JitVal((void *)function.superExecute), sJitCtx );
          JumpId called = compiler->jump();
          compiler->comeFrom(isNull);
          compiler->comeFrom(otherClass);
          compiler->comeFrom(overridden);
-         compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
+         if (entry)
+            genEntryCall(compiler, entry, framePos);
+         else
+            compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
          compiler->comeFrom(called);
       }
+      else if (entry)
+         genEntryCall(compiler, entry, framePos);
       else
          compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
 
@@ -4096,6 +4189,7 @@ struct CallMember : public CppiaExpr
             //CPPIALOG(" found function %s\n", func.signature );
             CallHaxe *call = new CallHaxe( this, func, thisExpr, args, false, callSuperField && func.superExecute, type->name);
             call->setReceiver(type->cppiaClass, type->haxeBase);
+            call->setEntries(type->haxeBase);
             replace = call;
          }
       }

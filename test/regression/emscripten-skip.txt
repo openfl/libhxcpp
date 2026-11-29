@@ -24,6 +24,7 @@ CppiaClosureCaptures: its host is the first --next section, which -D emscripten 
 CppiaHostArgs: processes
 CppiaHostClosureCalls: its host is the first --next section, which -D emscripten does not reach
 CppiaHostFunctionOrder: its host is the first --next section, which -D emscripten does not reach
+CppiaHostMethodEntries: its host is the first --next section, which -D emscripten does not reach
 CppiaHostMismatch: its host is the first --next section, which -D emscripten does not reach, and it checks jitted code, and Emscripten has no cppia JIT
 CppiaJitBuiltins: threads
 CppiaJitHostMethods: its host is the first --next section, which -D emscripten does not reach

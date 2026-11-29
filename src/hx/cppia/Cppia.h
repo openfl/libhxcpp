@@ -739,12 +739,17 @@ public:
    ScriptNamedFunction *functions;
    HaxeNativeClass *haxeSuper;
    int mDataOffset;
+   // The typed entries of the class's methods, from HX_SCRIPTABLE_REGISTER_CLASS
+   ScriptMethodEntry *methodEntries;
 
    HaxeNativeClass(const std::string &inName, int inDataOffset, ScriptNamedFunction *inFunctions, hx::ScriptableClassFactory inFactory, ScriptNamedFunction inConstruct);
 
    void addVtableEntries( std::vector<std::string> &outVtable);
    void dump();
    ScriptNamedFunction findFunction(const std::string &inName);
+   // The typed entries of the method findFunction finds for inName, if it has
+   //  them and they take and give what inSignature says
+   const ScriptMethodEntry *findMethodEntry(const std::string &inName, const char *inSignature);
    ScriptNamedFunction findStaticFunction(String inName);
 
    static HaxeNativeClass *findClass(const std::string &inName);
