@@ -398,14 +398,12 @@ public:
    }
 
 
+   // The scratch registers the code uses, which include those the arguments of
+   //  its native calls go in. sljit keeps the shadow space a call wants on
+   //  64-bit Windows in every frame itself
    int scratchCount()
    {
-      #ifdef HXCPP_M64
-      // Add shadow space for native calls
-      return std::max(maxTempCount + (makesNativeCalls?4:0) ,1);
-      #else
       return std::max(maxTempCount,1);
-      #endif
    }
 
    // Saved registers for locals, past the context, frame and this, the scratch
