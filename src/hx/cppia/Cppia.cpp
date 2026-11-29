@@ -120,6 +120,84 @@ JumpId CppiaExpr::genCompare(CppiaCompiler *compiler,bool inReverse,LabelId inLa
    return compiler->compare(inReverse ? cmpI_EQUAL : cmpI_NOT_EQUAL, sJitTemp0, (int)0, inLabel);
 }
 
+
+// Jitted operators on Dynamics read the number an Int or a Float box holds in line,
+//  and leave anything else to the runtime's Dynamic operators, as before
+
+static bool isIntOrObject(ExprType t) { return t==etInt || t==etObject; }
+
+// How a jitted + or compare of Dynamics takes an operand: as the Int, or with
+//  inFloats the Float, it has, which boxes as an Int or a Float box does, or else
+//  as a Dynamic whose box it looks at. A Bool is a Dynamic: it boxes as a Bool
+static ExprType dynamicOperandType(CppiaExpr *inExpr, bool inFloats)
+{
+   ExprType t = inExpr->getType();
+   if (t==etInt && !inExpr->isBoolInt())
+      return etInt;
+   if (t==etFloat && inFloats)
+      return etFloat;
+   return etObject;
+}
+
+// Moves the Int an operand gives to inDest: its value when it is an Int, or the
+//  value of the Int box a Dynamic holds. A Dynamic holding null jumps to one of
+//  ioNull, and holding anything else to one of ioOther. A Dynamic goes through
+//  sJitTemp0
+static void genIntOperand(CppiaCompiler *compiler, const JitVal &inValue, ExprType inType,
+                          const JitVal &inDest, std::vector<JumpId> &ioNull, std::vector<JumpId> &ioOther)
+{
+   if (inType==etInt)
+   {
+      compiler->move(inDest.as(jtInt), inValue.as(jtInt));
+      return;
+   }
+   compiler->move(sJitTemp0.as(jtPointer), inValue.as(jtPointer));
+   ioNull.push_back( compiler->compare(cmpP_ZERO, sJitTemp0.as(jtPointer), (void *)0) );
+   ioOther.push_back( compiler->compare(cmpP_NOT_EQUAL, sJitTemp0.star(jtPointer), JitVal(gIntBoxVTable)) );
+   compiler->move(inDest.as(jtInt), sJitTemp0.star(jtInt, gIntBoxValueOffset));
+}
+
+// Moves the Float an operand gives to inDest: its value as a Float when it is an
+//  Int or a Float, or the value of the Int or Float box a Dynamic holds. A Dynamic
+//  holding anything else, or null, jumps to one of ioOther. A Dynamic goes through
+//  sJitTemp0 and sJitTemp1
+static void genFloatOperand(CppiaCompiler *compiler, const JitVal &inValue, ExprType inType,
+                            const JitVal &inDest, std::vector<JumpId> &ioOther)
+{
+   if (inType!=etObject)
+   {
+      compiler->convert(inValue, inType, inDest, etFloat);
+      return;
+   }
+   compiler->move(sJitTemp0.as(jtPointer), inValue.as(jtPointer));
+   ioOther.push_back( compiler->compare(cmpP_ZERO, sJitTemp0.as(jtPointer), (void *)0) );
+   compiler->move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer));
+   JumpId notInt = compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gIntBoxVTable));
+   compiler->convert(sJitTemp0.star(jtInt, gIntBoxValueOffset), etInt, inDest, etFloat);
+   JumpId done = compiler->jump();
+   compiler->comeFrom(notInt);
+   ioOther.push_back( compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable)) );
+   compiler->move(inDest.as(jtFloat), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+   compiler->comeFrom(done);
+}
+
+// The Dynamic an operand left at inValue as inType gives, which is the value
+//  itself for a Dynamic, or the Int or Float boxed into inTemp
+static JitVal genBoxedOperand(CppiaCompiler *compiler, const JitVal &inValue, ExprType inType, const JitVal &inTemp)
+{
+   if (inType==etObject)
+      return inValue;
+   compiler->convert(inValue, inType, inTemp, etObject);
+   return inTemp;
+}
+
+static void jumpsHere(CppiaCompiler *compiler, std::vector<JumpId> &inJumps)
+{
+   for(int i=0;i<inJumps.size();i++)
+      compiler->comeFrom(inJumps[i]);
+   inJumps.clear();
+}
+
 #endif
 
 
@@ -1443,10 +1521,41 @@ struct CastExpr : public CppiaDynamicExpr
       if (checked)
       {
          value->genCode(compiler, sJitTemp0.as(jtPointer), etObject);
+         // An Int box passes a cast to Int, and an Int or a Float box one to Float,
+         //  as isClassOf says, and gives its value in line. Anything else, null
+         //  included, takes safeBasicCast
+         std::vector<JumpId> done;
+         JumpId isNull = 0;
+         JumpId notNumber = 0;
+         bool inLine = (op==castInt || op==castFloat) && (destType==etInt || destType==etFloat || destType==etObject);
+         if (inLine)
+         {
+            isNull = compiler->compare(cmpP_ZERO, sJitTemp0.as(jtPointer), (void *)0);
+            compiler->move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer));
+            JumpId notInt = compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gIntBoxVTable));
+            if (destType==etObject)
+               compiler->move(inDest.as(jtPointer), sJitTemp0.as(jtPointer));
+            else
+               compiler->convert(sJitTemp0.star(jtInt, gIntBoxValueOffset), etInt, inDest, destType);
+            done.push_back( compiler->jump() );
+            compiler->comeFrom(notInt);
+            if (op==castFloat)
+            {
+               notNumber = compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable));
+               if (destType==etObject)
+                  compiler->move(inDest.as(jtPointer), sJitTemp0.as(jtPointer));
+               else
+                  compiler->convert(sJitTemp0.star(jtFloat, gFloatBoxValueOffset), etFloat, inDest, destType);
+               done.push_back( compiler->jump() );
+               compiler->comeFrom(notNumber);
+            }
+            compiler->comeFrom(isNull);
+         }
          compiler->callNative( (void *)safeBasicCast, sJitTemp0, (void *)this );
          compiler->checkException();
          if (destType!=etNull && destType!=etVoid)
             compiler->convertReturnReg(etObject, inDest, destType);
+         jumpsHere(compiler, done);
          return;
       }
 
@@ -8702,60 +8811,103 @@ struct SpecialAdd : public CppiaExpr
             right->genCode(compiler, JitVal(), etObject);
          }
       }
+      else if (destType==etInt || destType==etFloat || destType==etObject)
+      {
+         // Two Ints, from Int boxes or not, add as Ints, and wrap, and Ints and
+         //  Floats from boxes add as Floats, as Dynamic's + adds them. Anything
+         //  else takes it, with the Ints boxed as before, as does a Float that is
+         //  not in a box yet, which boxes as an Int when it is whole and small
+         ExprType leftType = dynamicOperandType(left, false);
+         ExprType rightType = dynamicOperandType(right, false);
+         JitTemp lhs(compiler, leftType);
+         left->genCode(compiler, lhs, leftType);
+         JitTemp rhs(compiler, rightType);
+         right->genCode(compiler, rhs, rightType);
+
+         std::vector<JumpId> done;
+         std::vector<JumpId> notInt;
+         std::vector<JumpId> general;
+         genIntOperand(compiler, lhs, leftType, sJitTemp2, general, notInt);
+         genIntOperand(compiler, rhs, rightType, sJitTemp1, general, notInt);
+         compiler->add(sJitTemp1.as(jtInt), sJitTemp2.as(jtInt), sJitTemp1.as(jtInt));
+         compiler->convert(sJitTemp1.as(jtInt), etInt, inDest, destType);
+         done.push_back( compiler->jump() );
+
+         jumpsHere(compiler, notInt);
+         genFloatOperand(compiler, lhs, leftType, sJitTempF1, general);
+         genFloatOperand(compiler, rhs, rightType, sJitTempF2, general);
+         compiler->add(sJitTempF1, sJitTempF1, sJitTempF2);
+         compiler->convert(sJitTempF1, etFloat, inDest, destType);
+         done.push_back( compiler->jump() );
+
+         jumpsHere(compiler, general);
+         JitTemp leftObj(compiler, jtPointer);
+         JitTemp rightObj(compiler, jtPointer);
+         JitVal o0 = genBoxedOperand(compiler, lhs, leftType, leftObj);
+         JitVal o1 = genBoxedOperand(compiler, rhs, rightType, rightObj);
+         genDynamicAdd(compiler, o0, o1, inDest, destType);
+         jumpsHere(compiler, done);
+      }
       else
       {
          JitTemp tLeft(compiler,jtPointer);
          left->genCode(compiler, tLeft, etObject);
          right->genCode(compiler, sJitTemp1.as(jtPointer), etObject);
+         genDynamicAdd(compiler, tLeft, sJitTemp1.as(jtPointer), inDest, destType);
+      }
+   }
 
-         switch(destType)
-         {
-            case etString:
-               if (inDest.offset==0)
-               {
-                  compiler->callNative((void *)dynamicAddStr, tLeft, sJitTemp1.as(jtPointer), inDest.getReg());
-                  compiler->checkException();
-               }
-               else
-               {
-                  compiler->add(sJitTemp2, inDest.getReg(), inDest.offset);
-                  compiler->callNative((void *)dynamicAddStr, tLeft, sJitTemp1.as(jtPointer), sJitTemp2);
-                  compiler->checkException();
-               }
-               break;
-
-            case etObject:
-               compiler->callNative((void *)dynamicAddObj, tLeft, sJitTemp1.as(jtPointer));
+   // Dynamic's + on the objects at inLeft and inRight, its result as destType
+   static void genDynamicAdd(CppiaCompiler *compiler, const JitVal &inLeft, const JitVal &inRight,
+                             const JitVal &inDest, ExprType destType)
+   {
+      switch(destType)
+      {
+         case etString:
+            if (inDest.offset==0)
+            {
+               compiler->callNative((void *)dynamicAddStr, inLeft, inRight, inDest.getReg());
                compiler->checkException();
-               compiler->move(inDest, sJitReturnReg.as(jtPointer));
-               break;
-
-            case etInt:
-               compiler->callNative((void *)dynamicAddInt, tLeft, sJitTemp1.as(jtPointer));
+            }
+            else
+            {
+               compiler->add(sJitTemp2, inDest.getReg(), inDest.offset);
+               compiler->callNative((void *)dynamicAddStr, inLeft, inRight, sJitTemp2);
                compiler->checkException();
-               compiler->move(inDest, sJitReturnReg.as(jtInt));
-               break;
+            }
+            break;
 
-            case etFloat:
-               if (isMemoryVal(inDest))
-               {
-                  compiler->callNative((void *)dynamicAddFloat, tLeft, sJitTemp1.as(jtPointer),inDest.as(jtFloat));
-                  compiler->checkException();
-               }
-               else
-               {
-                  JitTemp result(compiler,jtFloat);
-                  compiler->callNative((void *)dynamicAddFloat, tLeft, sJitTemp1.as(jtPointer), result);
-                  compiler->checkException();
-                  compiler->move(inDest,result);
-               }
-               break;
+         case etObject:
+            compiler->callNative((void *)dynamicAddObj, inLeft, inRight);
+            compiler->checkException();
+            compiler->move(inDest, sJitReturnReg.as(jtPointer));
+            break;
+
+         case etInt:
+            compiler->callNative((void *)dynamicAddInt, inLeft, inRight);
+            compiler->checkException();
+            compiler->move(inDest, sJitReturnReg.as(jtInt));
+            break;
+
+         case etFloat:
+            if (isMemoryVal(inDest))
+            {
+               compiler->callNative((void *)dynamicAddFloat, inLeft, inRight,inDest.as(jtFloat));
+               compiler->checkException();
+            }
+            else
+            {
+               JitTemp result(compiler,jtFloat);
+               compiler->callNative((void *)dynamicAddFloat, inLeft, inRight, result);
+               compiler->checkException();
+               compiler->move(inDest,result);
+            }
+            break;
 
 
-            default:
-               // Nothing to do
-               ;
-         }
+         default:
+            // Nothing to do
+            ;
       }
    }
    #endif
@@ -9020,6 +9172,49 @@ struct OpMod : public BinOp
 
          compiler->comeFrom(done);
       }
+      else if (isIntOrObject(left->getType()) && isIntOrObject(right->getType()))
+      {
+         // A Dynamic holding an Int box and an Int, or two such Dynamics: the Int
+         //  remainder above, which is what fmod gives for them, with the sign of
+         //  the dividend on a 0. Other Dynamics, and divisors 0 and -1, take fmod
+         ExprType leftType = left->getType();
+         ExprType rightType = right->getType();
+         JitTemp leftVal(compiler, leftType);
+         left->genCode(compiler, leftVal, leftType);
+         JitTemp rightVal(compiler, rightType);
+         right->genCode(compiler, rightVal, rightType);
+
+         std::vector<JumpId> general;
+         genIntOperand(compiler, leftVal, leftType, sJitTemp2, general, general);
+         genIntOperand(compiler, rightVal, rightType, sJitTemp1, general, general);
+         compiler->add(sJitTemp0.as(jtInt), sJitTemp1.as(jtInt), (int)1);
+         general.push_back( compiler->compare(cmpI_LESS_EQUAL, sJitTemp0.as(jtInt), (int)1, 0) );
+         compiler->move(sJitTemp0.as(jtInt), sJitTemp2.as(jtInt));
+         compiler->divmod();
+         if (destType==etInt)
+            compiler->move(inDest.as(jtInt), sJitTemp1.as(jtInt));
+         else
+         {
+            compiler->convert(sJitTemp1.as(jtInt), etInt, sJitTempF0, etFloat);
+            JumpId notZero = compiler->compare(cmpI_NOT_ZERO, sJitTemp1.as(jtInt), (int)0, 0);
+            JumpId notNegative = compiler->compare(cmpI_SIG_GREATER_EQUAL, sJitTemp2.as(jtInt), (int)0, 0);
+            compiler->negate(sJitTempF0, sJitTempF0);
+            compiler->comeFrom(notZero);
+            compiler->comeFrom(notNegative);
+            compiler->convert(sJitTempF0, etFloat, inDest, destType);
+         }
+         JumpId done = compiler->jump();
+
+         jumpsHere(compiler, general);
+         JitTemp leftRightVal(compiler,etFloat, sizeof(Float)*2 );
+         compiler->convert(leftVal, leftType, leftRightVal, etFloat);
+         compiler->convert(rightVal, rightType, leftRightVal + sizeof(Float), etFloat);
+         compiler->add(sJitArg0, leftRightVal.getReg(), leftRightVal.offset );
+         compiler->callNative((void *)double_mod, sJitArg0 );
+         compiler->convert(leftRightVal,etFloat,inDest,destType);
+
+         compiler->comeFrom(done);
+      }
       else
       {
          JitTemp leftRightVal(compiler,etFloat, sizeof(Float)*2 );
@@ -9163,6 +9358,55 @@ struct OpCompare : public OpCompareBase
       return compare.test( Dynamic(o0), Dynamic(o1) );
    }
 
+   // Two Ints, from Int boxes or not, compare as Ints, and Ints and Floats from
+   //  boxes or not compare as Floats, as hx::IsLess and the others compare them.
+   //  Anything else takes dynamicCompare, with the Ints and Floats boxed as before
+   JumpId genDynamicCompare(CppiaCompiler *compiler, bool inReverse, LabelId inLabel)
+   {
+      ExprType leftType = dynamicOperandType(left, true);
+      ExprType rightType = dynamicOperandType(right, true);
+      JitTemp lhs(compiler, leftType);
+      left->genCode(compiler, lhs, leftType);
+      JitTemp rhs(compiler, rightType);
+      right->genCode(compiler, rhs, rightType);
+
+      std::vector<JumpId> taken;
+      std::vector<JumpId> notTaken;
+      std::vector<JumpId> general;
+      if (leftType!=etFloat && rightType!=etFloat)
+      {
+         std::vector<JumpId> notInt;
+         genIntOperand(compiler, lhs, leftType, sJitTemp2, general, notInt);
+         genIntOperand(compiler, rhs, rightType, sJitTemp1, general, notInt);
+         taken.push_back( compiler->compare( (JitCompare)(inReverse ? COMPARE::reverse :COMPARE::compare),
+                                             sJitTemp2.as(jtInt), sJitTemp1.as(jtInt), inLabel ) );
+         notTaken.push_back( compiler->jump() );
+         jumpsHere(compiler, notInt);
+      }
+      genFloatOperand(compiler, lhs, leftType, sJitTempF1, general);
+      genFloatOperand(compiler, rhs, rightType, sJitTempF2, general);
+      taken.push_back( compiler->fcompare( (JitCompare)COMPARE::fcompare, sJitTempF1, sJitTempF2, inLabel, inReverse ) );
+      notTaken.push_back( compiler->jump() );
+
+      jumpsHere(compiler, general);
+      JitTemp leftObj(compiler, jtPointer);
+      JitTemp rightObj(compiler, jtPointer);
+      JitVal o0 = genBoxedOperand(compiler, lhs, leftType, leftObj);
+      JitVal o1 = genBoxedOperand(compiler, rhs, rightType, rightObj);
+      compiler->callNative( (void *)dynamicCompare, o0, o1 );
+      taken.push_back( compiler->compare( inReverse ? cmpI_EQUAL : cmpI_NOT_EQUAL, sJitReturnReg.as(jtInt), (int) 0, inLabel ) );
+
+      // Without a label to jump to, the jumps that are taken meet at one
+      if (!inLabel)
+      {
+         notTaken.push_back( compiler->jump() );
+         jumpsHere(compiler, taken);
+         taken.push_back( compiler->jump() );
+      }
+      jumpsHere(compiler, notTaken);
+      return taken.back();
+   }
+
 
    JumpId genCompare(CppiaCompiler *compiler,bool inReverse,LabelId inLabel) HXCPP_OVERRIDE
    {
@@ -9196,13 +9440,7 @@ struct OpCompare : public OpCompareBase
                                        sJitReturnReg, (int) 0, inLabel );
          }
          case compDynamic:
-         {
-            JitTemp lhs(compiler,jtPointer);
-            left->genCode(compiler, lhs, etObject);
-            right->genCode(compiler, sJitArg1, etObject);
-            compiler->callNative( (void *)dynamicCompare, lhs, sJitArg1.as(jtPointer) );
-            return compiler->compare( inReverse ? cmpI_EQUAL : cmpI_NOT_EQUAL, sJitReturnReg.as(jtInt), (int) 0, inLabel );
-         }
+            return genDynamicCompare(compiler, inReverse, inLabel);
 
 
          default:

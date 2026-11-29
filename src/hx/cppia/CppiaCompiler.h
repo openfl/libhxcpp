@@ -504,6 +504,13 @@ struct AutoFramePos
 // objVal - should not be sJitTemp1
 void genWriteBarrier(CppiaCompiler *compiler, JitReg objVal, JitVal valuePtr);
 
+// The vtables of the Int and Float boxes and the offsets of their values, set
+//  before main by Dynamic.cpp. Only those two classes have them
+extern void *gIntBoxVTable;
+extern void *gFloatBoxVTable;
+extern int gIntBoxValueOffset;
+extern int gFloatBoxValueOffset;
+
 
 }
 

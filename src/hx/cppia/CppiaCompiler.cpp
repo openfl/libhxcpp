@@ -940,6 +940,29 @@ public:
       }
    }
 
+   // Whether inVal is memory found through a scratch register, which code that
+   //  works in the scratch registers would overwrite before storing to it
+   static bool throughScratch(const JitVal &inVal)
+   {
+      if (inVal.position!=jposStar && inVal.position!=jposStarReg)
+         return false;
+      if (inVal.reg0==SLJIT_R0 || inVal.reg0==SLJIT_R1 || inVal.reg0==SLJIT_R2)
+         return true;
+      return inVal.position==jposStarReg &&
+             (inVal.reg1==SLJIT_R0 || inVal.reg1==SLJIT_R1 || inVal.reg1==SLJIT_R2);
+   }
+
+   // Loads the object at inSrc into sJitTemp0 and falls through when it is an Int
+   //  box. outNull jumps when it is null, and outNotInt when it is any other
+   //  object, its vtable then in sJitTemp1
+   void genIntBoxCheck(const JitVal &inSrc, JumpId &outNull, JumpId &outNotInt)
+   {
+      move(sJitTemp0.as(jtPointer), inSrc.as(jtPointer));
+      outNull = compare(cmpP_ZERO, sJitTemp0.as(jtPointer), (void *)0, 0);
+      move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer));
+      outNotInt = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gIntBoxVTable), 0);
+   }
+
 
    void convert(const JitVal &inSrc, ExprType inSrcType, const JitVal &inTarget, ExprType inToType, bool asBool=false) HXCPP_OVERRIDE
    {
@@ -1064,7 +1087,27 @@ public:
             case etObject:
                {
                   JitVal src = inSrc.as(jtPointer);
-                  if (inSrc.uses(SLJIT_R1))
+                  JumpId done[2] = { 0, 0 };
+                  JumpId isNull = 0;
+                  JumpId notFloat = 0;
+                  bool inLine = !throughScratch(inTarget);
+                  // An Int or a Float box gives its value in line, as __ToDouble
+                  //  does. Null and other objects take objToFloat
+                  if (inLine)
+                  {
+                     JumpId notInt = 0;
+                     genIntBoxCheck(inSrc, isNull, notInt);
+                     emit_fop1(SLJIT_CONV_F64_FROM_S32, inTarget.as(jtFloat), sJitTemp0.star(jtInt, gIntBoxValueOffset));
+                     done[0] = jump();
+                     comeFrom(notInt);
+                     notFloat = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable), 0);
+                     move(inTarget.as(jtFloat), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+                     done[1] = jump();
+                     comeFrom(isNull);
+                     comeFrom(notFloat);
+                     src = sJitTemp0.as(jtPointer);
+                  }
+                  else if (inSrc.uses(SLJIT_R1))
                   {
                      move(sJitArg0.as(jtPointer), src);
                      src = sJitArg0.as(jtPointer);
@@ -1081,6 +1124,12 @@ public:
                      makeAddress(sJitTemp1,temp);
                      callNative( (void *)objToFloat, src, sJitTemp1.as(jtPointer) );
                      move(inTarget,temp);
+                  }
+
+                  if (inLine)
+                  {
+                     comeFrom(done[0]);
+                     comeFrom(done[1]);
                   }
                }
                break;
@@ -1102,8 +1151,31 @@ public:
                break;
 
             case etObject:
-               callNative( (void *)objToInt, inSrc.as(jtPointer));
-               move(inTarget.as(jtInt), sJitReturnReg );
+               if (!throughScratch(inTarget))
+               {
+                  // An Int or a Float box gives its value in line, as __ToInt
+                  //  does. Null and other objects take objToInt
+                  JumpId isNull = 0;
+                  JumpId notInt = 0;
+                  genIntBoxCheck(inSrc, isNull, notInt);
+                  move(inTarget.as(jtInt), sJitTemp0.star(jtInt, gIntBoxValueOffset));
+                  JumpId doneInt = jump();
+                  comeFrom(notInt);
+                  JumpId notFloat = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable), 0);
+                  emit_fop1(SLJIT_CONV_S32_FROM_F64, inTarget.as(jtInt), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+                  JumpId doneFloat = jump();
+                  comeFrom(isNull);
+                  comeFrom(notFloat);
+                  callNative( (void *)objToInt, sJitTemp0.as(jtPointer));
+                  move(inTarget.as(jtInt), sJitReturnReg );
+                  comeFrom(doneInt);
+                  comeFrom(doneFloat);
+               }
+               else
+               {
+                  callNative( (void *)objToInt, inSrc.as(jtPointer));
+                  move(inTarget.as(jtInt), sJitReturnReg );
+               }
                break;
 
             default:

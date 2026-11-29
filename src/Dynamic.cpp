@@ -150,6 +150,28 @@ public:
 };
 
 
+// The vtables of the Int and Float boxes and where each keeps its value, for
+//  jitted cppia code that reads the number a Dynamic holds in line, as their
+//  __ToInt and __ToDouble do. Set before main, from a box of each
+void *gIntBoxVTable = 0;
+void *gFloatBoxVTable = 0;
+int gIntBoxValueOffset = 0;
+int gFloatBoxValueOffset = 0;
+
+static struct PublishNumberBoxes
+{
+   PublishNumberBoxes()
+   {
+      IntData intBox;
+      DoubleData floatBox;
+      gIntBoxVTable = *(void **)&intBox;
+      gFloatBoxVTable = *(void **)&floatBox;
+      gIntBoxValueOffset = (int)((char *)&intBox.mValue - (char *)&intBox);
+      gFloatBoxValueOffset = (int)((char *)&floatBox.mValue - (char *)&floatBox);
+   }
+} sPublishNumberBoxes;
+
+
 class Int64Data : public hx::Object
 {
 public:
