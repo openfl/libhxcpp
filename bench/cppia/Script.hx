@@ -15,6 +15,7 @@ class Script {
 			case "openfl_frame": new OpenflFrame();
 			case "call_by_name": new CallByName();
 			case "host_sort": new HostSort();
+			case "host_statics": new HostStatics();
 			default: throw 'Unknown CPPIA workload ${CppiaBridge.name}';
 		};
 	}
@@ -357,6 +358,21 @@ class HostSort implements CppiaWorkload {
 			var sorted = values.copy();
 			sorted.sort(function(a:Int, b:Int):Int return a - b);
 			sum = (sum * 31 + sorted[r * 97]) | 0;
+		}
+		return sum;
+	}
+}
+
+class HostStatics implements CppiaWorkload {
+	public function new() {}
+
+	public function run():Int {
+		var sum = 0;
+		for (i in 0...200000) {
+			// A read and a write of host static objects each pass
+			var values = CppiaBridge.values;
+			sum += values[i & 15];
+			CppiaBridge.last = values;
 		}
 		return sum;
 	}

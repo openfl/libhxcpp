@@ -19,5 +19,6 @@ class CppiaWorkloads {
 		{name: "openfl_frame", unit: "object frames", ops: 10000, reps: 5},
 		{name: "call_by_name", unit: "calls", ops: 400000, reps: 5},
 		{name: "host_sort", unit: "sorted elements", ops: 10000, reps: 5},
+		{name: "host_statics", unit: "iterations", ops: 200000, reps: 10},
 	];
 }

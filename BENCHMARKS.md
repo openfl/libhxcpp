@@ -139,6 +139,8 @@ driver also checks that the interpreter and JIT return the same checksum.
 | `bunny_update` | The update loop of OpenFL's BunnyMark over 2,000 script objects that extend a host class, moved through its Float properties, in a listener the host calls once a frame |
 | `openfl_frame` | An OpenFL application's frame: 1,000 script objects extending a host display object, moved by an ENTER_FRAME listener the host calls, one in ten with a closure listener of its own, a small object made each update, dead ones replaced, and a host render reading every transform |
 | `call_by_name` | Script calls of an abstract's methods over a host type, which the host gives no binding for, as openfl.Vector's are: length, element reads and writes |
+| `host_sort` | `Array.sort`, which is host code, sorting a copy of 1,000 script Ints with a comparator the script gives it, ten times a run |
+| `host_statics` | Script reads and writes of a host class's static object fields |
 
 The native timing harness loads one script module per process. Loading, linking,
 booting and JIT compilation happen in `setup()`, outside the timed samples.

@@ -11,6 +11,9 @@ class CppiaBridge {
 	// Builds HostVector's implementation class into the host
 	public static function vector(count:Int):HostVector
 		return new HostVector(count);
+	/** Read and written by the host_statics workload. **/
+	public static var values:Array<Int> = [for (i in 0...16) i];
+	public static var last:Array<Int>;
 
 	@:noInline
 	public static function step(value:Int):Int {
