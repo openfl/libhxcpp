@@ -732,6 +732,23 @@ static std::unordered_map<void *, ScriptStaticStubEntry> &scriptStaticStubs()
    return stubs;
 }
 
+// The register entries, by the same wrappers
+static std::unordered_map<void *, ScriptStaticEntryInfo> &scriptStaticEntries()
+{
+   static std::unordered_map<void *, ScriptStaticEntryInfo> &entries = *new std::unordered_map<void *, ScriptStaticEntryInfo>();
+   return entries;
+}
+
+bool RegisterScriptStaticEntry(void *inThunk, const ScriptStaticEntryInfo &inInfo)
+{
+   if (inInfo.entry)
+   {
+      std::lock_guard<std::mutex> hold(scriptStaticStubLock());
+      scriptStaticEntries()[inThunk] = inInfo;
+   }
+   return true;
+}
+
 bool RegisterScriptStaticStub(void *inThunk, const ScriptStubInfo &inInfo)
 {
    if (!inInfo.execute)
@@ -769,6 +786,20 @@ bool FindScriptStaticStub(hx::Object *inFunction, StackExecute &outExecute, cons
    if (it==scriptStaticStubs().end())
       return false;
    outExecute = it->second.execute;
+   outSignature = it->second.signature;
+   return true;
+}
+
+bool FindScriptStaticEntry(hx::Object *inFunction, void *&outEntry, const char *&outSignature)
+{
+   void *thunk = inFunction ? staticFunctionThunk(inFunction) : 0;
+   if (!thunk)
+      return false;
+   std::lock_guard<std::mutex> hold(scriptStaticStubLock());
+   std::unordered_map<void *, ScriptStaticEntryInfo>::iterator it = scriptStaticEntries().find(thunk);
+   if (it==scriptStaticEntries().end())
+      return false;
+   outEntry = it->second.entry;
    outSignature = it->second.signature;
    return true;
 }

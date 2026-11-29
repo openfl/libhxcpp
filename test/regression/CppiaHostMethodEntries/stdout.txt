@@ -1,4 +1,5 @@
 -- compiled
+statics 13 -2.25 4 60 4 true true 1908464 0 static fail 1
 all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
 all 8 false 3.5 true 1 1005 false 2.25 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6.5 6
 all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
@@ -12,6 +13,7 @@ throws [0,1,fail 2,fail 3]
 null host throws
 null script throws
 -- script, JIT off
+statics 13 -2.25 4 60 4 true true 1908464 0 static fail 1
 all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
 all 8 false 3.5 true 1 1005 false 2.25 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6.5 6
 all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
@@ -25,6 +27,7 @@ throws [0,1,fail 2,fail 3]
 null host throws
 null script throws
 -- script, JIT on
+statics 13 -2.25 4 60 4 true true 1908464 0 static fail 1
 all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
 all 8 false 3.5 true 1 1005 false 2.25 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6.5 6
 all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6

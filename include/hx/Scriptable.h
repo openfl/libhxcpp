@@ -321,10 +321,15 @@ struct __hx_stub_##class##func \
       { return ::hx::scriptStubInfo<decltype(&T::func), &T::func>(); } \
    template<typename T> static ::hx::ScriptStubInfo get(...) \
       { ::hx::ScriptStubInfo none = { 0, 0 }; return none; } \
+   template<typename T> static auto getEntry(int) -> decltype(&T::func, ::hx::ScriptStaticEntryInfo()) \
+      { return ::hx::ScriptStaticEntryOf<decltype(&T::func), &T::func>::get(); } \
+   template<typename T> static ::hx::ScriptStaticEntryInfo getEntry(...) \
+      { ::hx::ScriptStaticEntryInfo none = { 0, 0 }; return none; } \
 };
 
 #define HX_SCRIPT_STATIC_STUB(class,func,thunk) \
-   static bool __hx_script_stub = ::hx::RegisterScriptStaticStub( (void *)thunk, __hx_stub_##class##func::get<class>(0) ); \
+   static bool __hx_script_stub = ::hx::RegisterScriptStaticStub( (void *)thunk, __hx_stub_##class##func::get<class>(0) ) && \
+      ::hx::RegisterScriptStaticEntry( (void *)thunk, __hx_stub_##class##func::getEntry<class>(0) ); \
    (void)__hx_script_stub;
 
 
@@ -505,6 +510,73 @@ template<typename CALLER, typename T, typename F> struct ScriptMethodEntryOf
 template<typename CALLER, typename T, typename X, typename R, typename... A>
 struct ScriptMethodEntryOf<CALLER, T, R (X::*)(A...)>
    : ScriptMethodEntryMake< (sizeof...(A)<=3) && (int)ScriptEntryKinds<R, A...>::ok, std::is_abstract<T>::value, CALLER, T, R, A...>
+{
+};
+
+// A typed entry for a static function, which jitted script code calls with the
+//  arguments in registers, for one that takes up to four Ints, Bools, Floats or
+//  objects and gives one of those or nothing. The function's Dynamic wrapper
+//  registers it with the stub, as it is first asked for
+struct ScriptStaticEntryInfo
+{
+   void *entry;
+   const char *signature;
+};
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool RegisterScriptStaticEntry(void *inThunk, const ScriptStaticEntryInfo &inInfo);
+// The entry registered for the static function inFunction, if it has one
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool FindScriptStaticEntry(hx::Object *inFunction, void *&outEntry, const char *&outSignature);
+
+template<typename F, F inFunction> struct ScriptStaticEntryCall;
+template<typename R, typename... A, R (*inFunction)(A...)>
+struct ScriptStaticEntryCall<R (*)(A...), inFunction>
+{
+   typedef ScriptEntryValue<typename ScriptPlain<R>::type> Result;
+   static typename Result::Raw CPPIA_CALL entry(typename ScriptEntryValue<typename ScriptPlain<A>::type>::Raw... inArgs)
+   {
+      try
+      {
+         return Result::give( inFunction( ScriptEntryValue<typename ScriptPlain<A>::type>::take(inArgs)... ) );
+      }
+      HX_SCRIPT_ENTRY_CATCH
+      return typename Result::Raw();
+   }
+};
+template<typename... A, void (*inFunction)(A...)>
+struct ScriptStaticEntryCall<void (*)(A...), inFunction>
+{
+   static void CPPIA_CALL entry(typename ScriptEntryValue<typename ScriptPlain<A>::type>::Raw... inArgs)
+   {
+      try
+      {
+         inFunction( ScriptEntryValue<typename ScriptPlain<A>::type>::take(inArgs)... );
+      }
+      HX_SCRIPT_ENTRY_CATCH
+   }
+};
+
+template<bool OK, typename F, F inFunction, typename R, typename... A> struct ScriptStaticEntryMake
+{
+   static ScriptStaticEntryInfo get() { ScriptStaticEntryInfo none = { 0, 0 }; return none; }
+};
+template<typename F, F inFunction, typename R, typename... A> struct ScriptStaticEntryMake<true, F, inFunction, R, A...>
+{
+   static ScriptStaticEntryInfo get()
+   {
+      static const char sig[] = { (char)ScriptEntryValue<typename ScriptPlain<R>::type>::sig, (char)ScriptEntryValue<typename ScriptPlain<A>::type>::sig..., 0 };
+      ScriptStaticEntryInfo info = { (void *)&ScriptStaticEntryCall<F, inFunction>::entry, sig };
+      return info;
+   }
+};
+
+template<typename F, F inFunction> struct ScriptStaticEntryOf
+{
+   static ScriptStaticEntryInfo get() { ScriptStaticEntryInfo none = { 0, 0 }; return none; }
+};
+template<typename R, typename... A, R (*inFunction)(A...)>
+struct ScriptStaticEntryOf<R (*)(A...), inFunction>
+   : ScriptStaticEntryMake< (sizeof...(A)<=4) && (int)ScriptEntryKinds<R, A...>::ok, R (*)(A...), inFunction, R, A...>
 {
 };
 

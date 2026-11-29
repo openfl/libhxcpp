@@ -1905,6 +1905,8 @@ struct CallHaxe : public CppiaExpr
    //  calling the host class's own, as the super stub does
    void   *virtualEntry;
    void   *superEntry;
+   // A static function's typed entry, which takes the arguments in registers
+   void   *staticEntry;
 
    CallHaxe(CppiaExpr *inSrc,ScriptNamedFunction inFunction, CppiaExpr *inThis, Expressions &ioArgs, bool inIsStatic=false, bool inIsSuper = false, String inClassName = String() )
        : CppiaExpr(inSrc)
@@ -1919,6 +1921,19 @@ struct CallHaxe : public CppiaExpr
       hostSlot = -1;
       virtualEntry = 0;
       superEntry = 0;
+      staticEntry = 0;
+   }
+
+   // The typed entry of the static function inFunction, its Dynamic wrapper
+   void setStaticEntry(hx::Object *inFunction)
+   {
+      #ifdef HX_SCRIPT_STATIC_STUBS
+      void *entry = 0;
+      const char *signature = 0;
+      if (isStatic && inFunction && function.signature && FindScriptStaticEntry(inFunction, entry, signature) &&
+            !strcmp(signature, function.signature))
+         staticEntry = entry;
+      #endif
    }
 
    // The typed entries of the method, found on the host class inHostClass
@@ -2104,14 +2119,20 @@ struct CallHaxe : public CppiaExpr
    // Calls a typed entry with this and the arguments, which are in the frame at
    //  framePos, in the registers their kinds take, and leaves the result in the
    //  frame there, where a stub leaves one
-   void genEntryCall(CppiaCompiler *compiler, void *inEntry, int framePos)
+   void genEntryCall(CppiaCompiler *compiler, void *inEntry, int framePos, bool inWithThis=true)
    {
       const char *sig = function.signature;
       int ints = 0;
       int floats = 0;
       int pos = framePos;
-      int argTypes = SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, 1);
-      compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
+      int argTypes = 0;
+      // A static's entry takes no object, and its frame's slot for this is empty
+      int index = 1;
+      if (inWithThis)
+      {
+         argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, index++);
+         compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
+      }
       pos += sizeof(hx::Object *);
       for(int a=1; sig[a]; a++)
       {
@@ -2120,17 +2141,17 @@ struct CallHaxe : public CppiaExpr
             case sigInt:
             case sigBool:
                compiler->move(JitReg(SLJIT_R(ints++),jtInt), JitFramePos(pos).as(jtInt));
-               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_32, a+1);
+               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_32, index++);
                pos += sizeof(int);
                break;
             case sigFloat:
                compiler->move(JitReg(SLJIT_FR(floats++),jtFloat), JitFramePos(pos).as(jtFloat));
-               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_F64, a+1);
+               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_F64, index++);
                pos += sizeof(double);
                break;
             default:
                compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
-               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, a+1);
+               argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, index++);
                pos += sizeof(hx::Object *);
          }
       }
@@ -2151,11 +2172,12 @@ struct CallHaxe : public CppiaExpr
       }
    }
 
-   // Whether a typed entry can take this call: no String, and at most three arguments
+   // Whether a typed entry can take this call: no String, and at most three
+   //  arguments, or four for a static, whose entry takes no object
    bool entryTakes() const
    {
       const char *sig = function.signature;
-      if (!sig || strlen(sig)>4)
+      if (!sig || strlen(sig)>(isStatic ? 5 : 4))
          return false;
       for(const char *s=sig; *s; s++)
          if (*s==sigString)
@@ -2236,6 +2258,8 @@ struct CallHaxe : public CppiaExpr
             compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
          compiler->comeFrom(called);
       }
+      else if (isStatic && staticEntry && entries)
+         genEntryCall(compiler, staticEntry, framePos, false);
       else if (entry)
          genEntryCall(compiler, entry, framePos);
       else
@@ -2289,7 +2313,13 @@ struct CallStatic : public CppiaExpr
          if (func.signature)
          {
             //CPPIALOG(" found function %s\n", func.signature );
-            replace = new CallHaxe( this, func, 0, args, true, false, type->name );
+            CallHaxe *call = new CallHaxe( this, func, 0, args, true, false, type->name );
+            #ifdef HX_SCRIPT_STATIC_STUBS
+            // The wrapper registers the function's typed entry as it is asked for
+            Dynamic wrapper = type->haxeClass.mPtr->__Field( field, HX_PROP_NEVER );
+            call->setStaticEntry(wrapper.mPtr);
+            #endif
+            replace = call;
          }
          else
          {
@@ -2304,7 +2334,11 @@ struct CallStatic : public CppiaExpr
             StackExecute execute = 0;
             const char *signature = 0;
             if (func.mPtr && FindScriptStaticStub(func.mPtr, execute, signature) && (int)strlen(signature)-1==(int)args.size())
-               replace = new CallHaxe( this, ScriptNamedFunction(0, execute, signature, true), 0, args, true, false, type->name );
+            {
+               CallHaxe *call = new CallHaxe( this, ScriptNamedFunction(0, execute, signature, true), 0, args, true, false, type->name );
+               call->setStaticEntry(func.mPtr);
+               replace = call;
+            }
             else
             #endif
             if (func.mPtr)

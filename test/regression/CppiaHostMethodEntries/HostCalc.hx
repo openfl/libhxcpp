@@ -4,7 +4,34 @@ class HostCalc {
 	public var value:Float = 0;
 	public var calls = 0;
 
+	public static var count = 0;
+
 	public function new() {}
+
+	// Static functions, whose entries take no object and up to four arguments
+	public static function sCount():Void
+		count++;
+
+	public static function sInt(a:Int):Int
+		return a * 3 + count;
+
+	public static function sMix(a:Int, x:Float, b:Bool, o:HostCalc):Float
+		return (b ? a : -a) + x + (o == null ? 0.5 : o.value);
+
+	public static function sFive(a:Int, b:Int, c:Int, d:Int, e:Int):Int
+		return a + b + c + d + e * 10;
+
+	public static function sText(s:String):Int
+		return s.length;
+
+	public static function sSelf(c:HostCalc):HostCalc
+		return c;
+
+	public static function sFail(k:Int):Int {
+		if (k > 0)
+			throw 'static fail $k';
+		return k;
+	}
 
 	public function none():Void
 		calls++;

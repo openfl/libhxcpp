@@ -79,7 +79,30 @@ class Script {
 		return [c.getInt(), c.addInt(5), c.half(9)].join(" ");
 	}
 
+	// The host's static functions
+	static function statics():String {
+		// The host's state carries over from one run to the next
+		HostCalc.count = 0;
+		var c = new HostCalc();
+		c.setValue(0.25);
+		HostCalc.sCount();
+		var out:Array<Dynamic> = [HostCalc.sInt(4), HostCalc.sMix(3, 0.5, false, c), HostCalc.sMix(3, 0.5, true, null),
+			HostCalc.sFive(1, 2, 3, 4, 5), HostCalc.sText("four"), HostCalc.sSelf(c) == c, HostCalc.sSelf(null) == null];
+		var t = 0;
+		for (i in 0...20000)
+			t += HostCalc.sInt(i & 63);
+		out.push(t);
+		for (k in 0...2)
+			try {
+				out.push(HostCalc.sFail(k));
+			} catch (e:String) {
+				out.push(e);
+			}
+		return out.join(" ");
+	}
+
 	static function main() {
+		Sys.println('statics ${statics()}');
 		var receivers:Array<HostCalc> = [new HostCalc(), new HostCalcChild(), new ScriptCalc(), new OverCalc(), new SuperCalc()];
 		for (c in receivers)
 			Sys.println('all ${all(c)}');
