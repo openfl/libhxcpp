@@ -2117,9 +2117,10 @@ struct CallHaxe : public CppiaExpr
    }
 
    // Calls a typed entry with this and the arguments, which are in the frame at
-   //  framePos, in the registers their kinds take, and leaves the result in the
-   //  frame there, where a stub leaves one
-   void genEntryCall(CppiaCompiler *compiler, void *inEntry, int framePos, bool inWithThis=true)
+   //  framePos, in the registers their kinds take: this already in sJitTemp0 with
+   //  inThisInReg. With inResultInFrame it leaves the result in the frame there,
+   //  where a stub leaves one, and otherwise in the register the entry returns it in
+   void genEntryCall(CppiaCompiler *compiler, void *inEntry, int framePos, bool inWithThis=true, bool inThisInReg=false, bool inResultInFrame=true)
    {
       const char *sig = function.signature;
       int ints = 0;
@@ -2131,7 +2132,10 @@ struct CallHaxe : public CppiaExpr
       if (inWithThis)
       {
          argTypes |= SLJIT_ARG_VALUE(SLJIT_ARG_TYPE_P, index++);
-         compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
+         if (inThisInReg)
+            ints++;
+         else
+            compiler->move(JitReg(SLJIT_R(ints++),jtPointer), JitFramePos(pos).as(jtPointer));
       }
       pos += sizeof(hx::Object *);
       for(int a=1; sig[a]; a++)
@@ -2163,11 +2167,35 @@ struct CallHaxe : public CppiaExpr
          default: argTypes |= SLJIT_ARG_RETURN(SLJIT_ARG_TYPE_RET_VOID);
       }
       compiler->callNativeArgs(inEntry, argTypes, ints, floats);
+      if (!inResultInFrame)
+         return;
       switch(sig[0])
       {
          case sigInt: case sigBool: compiler->move(JitFramePos(framePos).as(jtInt), sJitReturnReg.as(jtInt)); break;
          case sigFloat: compiler->move(JitFramePos(framePos).as(jtFloat), sJitTempF0); break;
          case sigObject: compiler->move(JitFramePos(framePos).as(jtPointer), sJitReturnReg.as(jtPointer)); break;
+         default: ;
+      }
+   }
+
+   // The result an entry left in its return register, converted as
+   //  genFunctionResult converts one a stub left in the frame
+   void genEntryResult(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType)
+   {
+      compiler->checkException();
+      if (destType==etVoid || destType==etNull)
+         return;
+      switch(function.signature[0])
+      {
+         case sigInt: case sigBool:
+            compiler->convert(sJitReturnReg.as(jtInt), etInt, inDest, destType, isBoolInt());
+            break;
+         case sigFloat:
+            compiler->convert(sJitTempF0, etFloat, inDest, destType);
+            break;
+         case sigObject:
+            compiler->convert(sJitReturnReg.as(jtPointer), etObject, inDest, destType);
+            break;
          default: ;
       }
    }
@@ -2189,8 +2217,33 @@ struct CallHaxe : public CppiaExpr
    {
       int framePos = compiler->getCurrentFrameSize();
 
+      void *func = (void *) ( isSuper ? function.superExecute : function.execute);
+      // The typed entry for the call as written: the host's own for a super call
+      bool entries = entryTakes();
+      void *entry = !entries ? 0 : isStatic ? staticEntry : isSuper ? superEntry : virtualEntry;
+
+      // The script class's objects are host objects of one C++ class, whose method
+      //  checks the script vtable for an override before it runs the host's. An
+      //  object of that class whose script classes do not override the method has
+      //  the host's called directly, as a super call calls it
+      void *hostVTable = receiverClass && hostSlot>=0 ? receiverClass->getHaxeBaseVTable() : 0;
+
+      // Where every way the call can go is a typed entry, no stub reads the frame:
+      //  the context's frame stays as it is, the result stays in the register the
+      //  entry gives it in, and with no arguments to evaluate first, this goes
+      //  straight into the register the entry takes it in
+      bool onlyEntries = entry && (!hostVTable || superEntry);
+      bool thisInReg = onlyEntries && !isStatic && args.size()==0;
+
       // Push this ...
-      if (thisExpr)
+      if (thisInReg)
+      {
+         if (thisExpr)
+            thisExpr->genCode(compiler, sJitTemp0.as(jtPointer), etObject);
+         else
+            compiler->move(sJitTemp0.as(jtPointer), sJitThis);
+      }
+      else if (thisExpr)
          thisExpr->genCode(compiler, JitFramePos(framePos), etObject);
       else if (isStatic)
          compiler->move(JitFramePos(framePos), (void *)0);
@@ -2224,28 +2277,21 @@ struct CallHaxe : public CppiaExpr
       }
 
       compiler->restoreFrameSize(framePos);
-      // Store new frame in context ...
-      compiler->add( sJitCtxFrame, sJitFrame.as(jtPointer), JitVal(framePos) );
+      // Store new frame in context, for a stub
+      if (!onlyEntries)
+         compiler->add( sJitCtxFrame, sJitFrame.as(jtPointer), JitVal(framePos) );
 
-      void *func = (void *) ( isSuper ? function.superExecute : function.execute);
-      // The typed entry for the call as written: the host's own for a super call
-      bool entries = entryTakes();
-      void *entry = entries ? (isSuper ? superEntry : virtualEntry) : 0;
-
-      // The script class's objects are host objects of one C++ class, whose method
-      //  checks the script vtable for an override before it runs the host's. An
-      //  object of that class whose script classes do not override the method has
-      //  the host's called directly, as a super call calls it
-      void *hostVTable = receiverClass && hostSlot>=0 ? receiverClass->getHaxeBaseVTable() : 0;
       if (hostVTable)
       {
-         compiler->move(sJitTemp0.as(jtPointer), JitFramePos(framePos).as(jtPointer));
+         // this stays in sJitTemp0 on each way below
+         if (!thisInReg)
+            compiler->move(sJitTemp0.as(jtPointer), JitFramePos(framePos).as(jtPointer));
          JumpId isNull = compiler->compare(cmpP_EQUAL, sJitTemp0.as(jtPointer), (void *)0);
          JumpId otherClass = compiler->compare(cmpP_NOT_EQUAL, sJitTemp0.star(jtPointer, 0), hostVTable);
          compiler->move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer, receiverClass->getScriptVTableOffset()));
          JumpId overridden = compiler->compare(cmpP_NOT_EQUAL, sJitTemp1.star(jtPointer, hostSlot*(int)sizeof(void *)), (void *)0);
          if (entries && superEntry)
-            genEntryCall(compiler, superEntry, framePos);
+            genEntryCall(compiler, superEntry, framePos, true, true, !onlyEntries);
          else
             compiler->callNative( (void *)tryCallHaxe, JitVal((void *)function.superExecute), sJitCtx );
          JumpId called = compiler->jump();
@@ -2253,19 +2299,20 @@ struct CallHaxe : public CppiaExpr
          compiler->comeFrom(otherClass);
          compiler->comeFrom(overridden);
          if (entry)
-            genEntryCall(compiler, entry, framePos);
+            genEntryCall(compiler, entry, framePos, true, true, !onlyEntries);
          else
             compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
          compiler->comeFrom(called);
       }
-      else if (isStatic && staticEntry && entries)
-         genEntryCall(compiler, staticEntry, framePos, false);
       else if (entry)
-         genEntryCall(compiler, entry, framePos);
+         genEntryCall(compiler, entry, framePos, !isStatic, thisInReg, !onlyEntries);
       else
          compiler->callNative( (void *)tryCallHaxe, JitVal(func), sJitCtx );
 
-      genFunctionResult(compiler, inDest, destType, returnType, isBoolInt());
+      if (onlyEntries)
+         genEntryResult(compiler, inDest, destType);
+      else
+         genFunctionResult(compiler, inDest, destType, returnType, isBoolInt());
    }
 
    #endif

@@ -3,6 +3,10 @@ class ScriptCalc extends HostCalc {
 	public function new() {
 		super();
 	}
+
+	// Host methods called on this, without naming it
+	public function own():String
+		return ([getInt(), getFloat(), half(3), getBool(), getSelf() == this, mix(1, 0.5, true)] : Array<Dynamic>).join(" ");
 }
 
 class OverCalc extends HostCalc {
@@ -107,6 +111,7 @@ class Script {
 		for (c in receivers)
 			Sys.println('all ${all(c)}');
 		Sys.println('script type ${viaScript(new ScriptCalc())}');
+		Sys.println('own ${new ScriptCalc().own()}');
 		Sys.println('override type ${viaOver(new OverCalc())}');
 		Sys.println('super type ${viaSuper(new SuperCalc())}');
 
