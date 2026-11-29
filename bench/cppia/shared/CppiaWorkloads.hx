@@ -21,5 +21,6 @@ class CppiaWorkloads {
 		{name: "host_sort", unit: "sorted elements", ops: 10000, reps: 5},
 		{name: "host_statics", unit: "iterations", ops: 200000, reps: 10},
 		{name: "closure_expr", unit: "calls", ops: 200000, reps: 10},
+		{name: "script_map", unit: "calls", ops: 20000, reps: 5},
 	];
 }

@@ -142,6 +142,7 @@ driver also checks that the interpreter and JIT return the same checksum.
 | `host_sort` | `Array.sort`, which is host code, sorting a copy of 1,000 script Ints with a comparator the script gives it, ten times a run |
 | `host_statics` | Script reads and writes of a host class's static object fields |
 | `closure_expr` | Script calls to a closure whose result is an operand of an operator, which takes it as a Dynamic |
+| `script_map` | `Array.map` and `filter` on 1,000 Ints, ten times a run, which Haxe inlines into the script as loops calling the closures |
 
 The native timing harness loads one script module per process. Loading, linking,
 booting and JIT compilation happen in `setup()`, outside the timed samples.

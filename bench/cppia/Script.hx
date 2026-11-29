@@ -17,6 +17,7 @@ class Script {
 			case "host_sort": new HostSort();
 			case "host_statics": new HostStatics();
 			case "closure_expr": new ClosureExpr();
+			case "script_map": new ScriptMap();
 			default: throw 'Unknown CPPIA workload ${CppiaBridge.name}';
 		};
 	}
@@ -390,6 +391,24 @@ class ClosureExpr implements CppiaWorkload {
 		var sum = 0;
 		for (i in 0...200000)
 			sum = (sum + f(i) % 1000) & 0xffffff;
+		return sum;
+	}
+}
+
+// Array.map and filter on a script's Ints, which Haxe inlines into the script as
+// loops calling the closures
+class ScriptMap implements CppiaWorkload {
+	final values = [for (i in 0...1000) i];
+
+	public function new() {}
+
+	public function run():Int {
+		var sum = 0;
+		for (r in 0...10) {
+			var doubled = values.map(x -> x * 2 + r);
+			var odd = values.filter(x -> (x + r) & 1 == 1);
+			sum = (sum * 31 + doubled[r * 97] + odd.length) | 0;
+		}
 		return sum;
 	}
 }
