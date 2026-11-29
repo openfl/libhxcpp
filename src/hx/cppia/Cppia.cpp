@@ -4204,9 +4204,13 @@ struct Call : public CppiaDynamicExpr
       //  wanted, as they are, and is compiled, is called as a direct call calls,
       //  with its result where the general way leaves one. The checks and the copy
       //  of its captured variables are in line, so the call makes no other
+      //  A call that wants an object, as one whose result is an operand of an operator
+      //  does, since Haxe writes a call's result without its type, takes a result of
+      //  any type and boxes it as the general way boxes it
       std::vector<JumpId> general;
-      int signature = internCallSignature(resultType==etVoid ? argSignature : argSignature + callReturnCode(resultType));
-      genScriptClosureCall(compiler, functionObject, framePos, signature, resultType!=etVoid, general);
+      bool boxResult = resultType==etObject;
+      int signature = internCallSignature(resultType==etVoid || boxResult ? argSignature : argSignature + callReturnCode(resultType));
+      genScriptClosureCall(compiler, functionObject, framePos, signature, resultType!=etVoid && !boxResult, general, boxResult);
       compiler->setMaxPointer();
       JumpId called = compiler->jump();
       for(int i=0;i<general.size();i++)

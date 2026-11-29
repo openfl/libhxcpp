@@ -1573,8 +1573,36 @@ hx::Object *boxScriptClosureResult(CppiaCtx *ctx, ScriptCallable *inFunction)
 }
 
 #ifdef CPPIA_JIT
+// The result a closure's compiled code left at ioResult, boxed there as __run
+//  boxes it, for a call that wants an object
+static void SLJIT_FUNC boxDirectResult(hx::Object *inClosure, unsigned char *ioResult)
+{
+   ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+   hx::Object *boxed = 0;
+   switch(function->returnType)
+   {
+      case etObject:
+         return;
+      case etInt:
+         {
+         int value = CppiaCtx::getSlot<int>(ioResult);
+         boxed = function->isBoolReturn ? Dynamic(value!=0).mPtr : Dynamic(value).mPtr;
+         }
+         break;
+      case etFloat:
+         boxed = Dynamic(CppiaCtx::getSlot<Float>(ioResult)).mPtr;
+         break;
+      case etString:
+         boxed = Dynamic(CppiaCtx::getSlot<String>(ioResult)).mPtr;
+         break;
+      default: ;
+   }
+   CppiaCtx::setSlot(ioResult, boxed);
+}
+
 void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
-                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral)
+                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral,
+                          bool inBoxResult)
 {
    typedef ScriptCallable::JitCaptureMove Move;
    JitReg closure = sJitTemp1;
@@ -1590,6 +1618,10 @@ void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int 
    compiler->move(function.as(jtPointer), closure.star(jtPointer, offsetof(CppiaClosure,function)));
    int signature = inReturns ? offsetof(ScriptCallable,callSigFull) : offsetof(ScriptCallable,callSigArgs);
    outGeneral.push_back( compiler->compare(cmpI_NOT_EQUAL, function.star(jtInt, signature), JitVal(inSignature)) );
+   // One that wants an object takes any result but a Void function's, which goes
+   //  the general way, as it always has
+   if (inBoxResult)
+      outGeneral.push_back( compiler->compare(cmpI_EQUAL, function.star(jtInt, offsetof(ScriptCallable,returnType)), JitVal((int)etVoid)) );
 
    // Not compiled yet, it compiles on the general way. Its captured variables go
    //  past the arguments, which this frame made room for, so the whole frame must
@@ -1633,6 +1665,11 @@ void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int 
    }
 
    compiler->call(code, sJitCtx);
+   if (inBoxResult)
+   {
+      compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
+      compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
+   }
 }
 #endif
 

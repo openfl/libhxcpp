@@ -467,8 +467,12 @@ char callReturnCode(ExprType inType);
 //  and its frame, at inFramePos in this one and already in ctx->frame, fits the
 //  stack. Its this and captured variables go into that frame first. Each jump to
 //  where the call must go the general way instead is added to outGeneral
+//  With inBoxResult the call wants an object: a function taking the arguments and
+//  giving a result of any type goes, and its result is boxed in the frame, as __run
+//  boxes it. A Void function's call still goes the general way
 void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
-                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral);
+                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral,
+                          bool inBoxResult=false);
 #endif
 CppiaClassInfo *getScriptClassInfo(hx::Object *inClass);
 hx::Object *createEnumClosure(struct CppiaEnumConstructor &inContructor);
