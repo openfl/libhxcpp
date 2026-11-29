@@ -322,6 +322,8 @@ public:
    std::vector<LocalSlot> localSlots;
    bool countingUses;
    int  loopDepth;
+   // How many writes of any local the code so far makes
+   int  allLocalWrites;
    // Saved registers past this, the frame and the context, and saved float
    //  registers, that hold locals
    int  localRegs;
@@ -336,6 +338,7 @@ public:
       maxLocalSize = 0;
       countingUses = true;
       loopDepth = 0;
+      allLocalWrites = 0;
       localRegs = 0;
       localFRegs = 0;
       localSize = 0;
@@ -749,6 +752,8 @@ public:
 
    JitVal local(int inStackPos, JitType inType, bool inWrite) HXCPP_OVERRIDE
    {
+      if (inWrite)
+         allLocalWrites++;
       LocalSlot *slot = findLocal(inStackPos);
       if (slot)
       {
@@ -776,6 +781,11 @@ public:
    {
       LocalSlot *slot = findLocal(inStackPos);
       return slot ? slot->writes : 0;
+   }
+
+   int localWrites() HXCPP_OVERRIDE
+   {
+      return allLocalWrites;
    }
 
    bool countingLocals() HXCPP_OVERRIDE
@@ -957,6 +967,9 @@ public:
          //case jposFloatVal:
             return SLJIT_IMM;
 
+         case jposAbsolute:
+            return SLJIT_MEM0();
+
 
          case jposDontCare:
             setError("No position specification");
@@ -975,6 +988,7 @@ public:
       switch(inVal.position)
       {
          case jposPointerVal:
+         case jposAbsolute:
             return (sljit_sw)inVal.pVal;
 
          case jposIntVal:

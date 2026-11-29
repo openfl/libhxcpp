@@ -56,6 +56,8 @@ enum JitPosition
    jposPointerVal,
    jposIntVal,
    //jposFloatVal,
+   // Memory at the address in pVal
+   jposAbsolute,
 };
 
 enum JitType
@@ -202,6 +204,15 @@ struct JitThisPos : public JitVal
    JitThisPos(int inOffset, JitType inType=jtPointer) : JitVal(inType, inOffset, jposThis, sThisReg) { }
 };
 
+// A value at a fixed address, such as a constant's, read in place
+struct JitAbsolutePos : public JitVal
+{
+   JitAbsolutePos(const void *inAddress, JitType inType) : JitVal(inType, 0, jposAbsolute)
+   {
+      pVal = (void *)inAddress;
+   }
+};
+
 
 enum JitCompare
 {
@@ -338,6 +349,8 @@ public:
    virtual JitVal local(int inStackPos, JitType inType, bool inWrite=false) = 0;
    // How many times the code generated so far writes the local at inStackPos
    virtual int  localWrites(int inStackPos) = 0;
+   // How many times it writes any local of the function
+   virtual int  localWrites() = 0;
    // Whether this is the first pass, which counts the uses of the locals
    virtual bool countingLocals() = 0;
    // The uses in a loop weigh more

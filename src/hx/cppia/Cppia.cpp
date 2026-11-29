@@ -4630,6 +4630,18 @@ struct MemReference : public CppiaExpr
         compiler->convert( target,getType(),inDest, destType, isBoolInt() );
      }
    }
+
+   JitVal genOperand(CppiaCompiler *compiler, ExprType inType, bool inAcrossCode) HXCPP_OVERRIDE
+   {
+      if (isBoolInt() || inType!=getType() || (inType!=etInt && inType!=etFloat))
+         return JitVal();
+      if (REFMODE==locStack)
+         return compiler->local(offset, getJitType(inType));
+      // A call can change a field
+      if (REFMODE==locThis && !inAcrossCode)
+         return JitThisPos(offset, getJitType(inType));
+      return JitVal();
+   }
    #endif
 
 
@@ -4714,12 +4726,23 @@ static hx::Object * SLJIT_FUNC modObjectFloat(hx::Object *inVal, double *inMod)
 }
 
 
+// The value of a compound assignment as inType, read in place when it takes no
+//  code to find, or found into inScratch
+static JitVal genSetterValue(CppiaCompiler *compiler, CppiaExpr *inExpr, ExprType inType, const JitVal &inScratch)
+{
+   JitVal value = inExpr->genOperand(compiler, inType, false);
+   if (value.valid())
+      return value;
+   inExpr->genCode(compiler, inScratch, inType);
+   return inScratch;
+}
+
 void genBitOpSet(CppiaCompiler *compiler, BitOp bitOp, const JitVal &ioValue, ExprType exprType, CppiaExpr *inExpr)
 {
    if (exprType==etInt)
    {
-      inExpr->genCode(compiler, sJitTemp2, etInt);
-      compiler->bitOp(bitOp, ioValue, ioValue, sJitTemp2);
+      JitVal value = genSetterValue(compiler, inExpr, etInt, sJitTemp2);
+      compiler->bitOp(bitOp, ioValue, ioValue, value);
    }
    else
    {
@@ -4739,13 +4762,13 @@ void genSetter(CppiaCompiler *compiler, const JitVal &ioValue, ExprType exprType
       case aoMult:
          if (exprType==etInt)
          {
-            inExpr->genCode(compiler, sJitTemp0, etInt);
-            compiler->mult(ioValue, sJitTemp0, ioValue,false);
+            JitVal value = genSetterValue(compiler, inExpr, etInt, sJitTemp0);
+            compiler->mult(ioValue, value, ioValue,false);
          }
          else if (exprType==etFloat)
          {
-            inExpr->genCode(compiler, sJitTempF0, etFloat);
-            compiler->mult(ioValue, sJitTempF0, ioValue,true);
+            JitVal value = genSetterValue(compiler, inExpr, etFloat, sJitTempF0);
+            compiler->mult(ioValue, value, ioValue,true);
          }
          else
          {
@@ -4784,13 +4807,13 @@ void genSetter(CppiaCompiler *compiler, const JitVal &ioValue, ExprType exprType
       case aoAdd:
          if (exprType==etInt)
          {
-            inExpr->genCode(compiler, sJitTemp0, etInt);
-            compiler->add(ioValue, sJitTemp0, ioValue);
+            JitVal value = genSetterValue(compiler, inExpr, etInt, sJitTemp0);
+            compiler->add(ioValue, value, ioValue);
          }
          else if (exprType==etFloat)
          {
-            inExpr->genCode(compiler, sJitTempF0, etFloat);
-            compiler->add(ioValue, sJitTempF0, ioValue);
+            JitVal value = genSetterValue(compiler, inExpr, etFloat, sJitTempF0);
+            compiler->add(ioValue, value, ioValue);
          }
          else if (exprType==etString)
          {
@@ -4820,13 +4843,13 @@ void genSetter(CppiaCompiler *compiler, const JitVal &ioValue, ExprType exprType
       case aoSub:
          if (exprType==etInt)
          {
-            inExpr->genCode(compiler, sJitTemp0, etInt);
-            compiler->sub(ioValue, ioValue, sJitTemp0, false);
+            JitVal value = genSetterValue(compiler, inExpr, etInt, sJitTemp0);
+            compiler->sub(ioValue, ioValue, value, false);
          }
          else if (exprType==etFloat)
          {
-            inExpr->genCode(compiler, sJitTempF0, etFloat);
-            compiler->sub(ioValue, ioValue, sJitTempF0, true);
+            JitVal value = genSetterValue(compiler, inExpr, etFloat, sJitTempF0);
+            compiler->sub(ioValue, ioValue, value, true);
          }
          else
          {
@@ -4842,8 +4865,8 @@ void genSetter(CppiaCompiler *compiler, const JitVal &ioValue, ExprType exprType
       case aoDiv:
          if (exprType==etFloat)
          {
-            inExpr->genCode(compiler, sJitTempF0, etFloat);
-            compiler->fdiv(ioValue, ioValue, sJitTempF0);
+            JitVal value = genSetterValue(compiler, inExpr, etFloat, sJitTempF0);
+            compiler->fdiv(ioValue, ioValue, value);
          }
          else
          {
@@ -6068,6 +6091,19 @@ struct DataVal : public CppiaExprWithValue
             break;
          default: ;
       }
+   }
+
+   // An Int as an immediate, and a number wanted as a Float where genCode keeps it
+   JitVal genOperand(CppiaCompiler *compiler, ExprType inType, bool inAcrossCode) HXCPP_OVERRIDE
+   {
+      if (inType==etInt && getType()==etInt)
+         return JitVal(runInt(0));
+      if (inType==etFloat && (getType()==etInt || getType()==etFloat))
+      {
+         doubleConversion = runFloat(0);
+         return JitAbsolutePos(&doubleConversion, jtFloat);
+      }
+      return JitVal();
    }
    #endif
 };
@@ -8157,17 +8193,64 @@ struct RetVal : public CppiaVoidExpr
 
 
 
+#ifdef CPPIA_JIT
+// The operands of a binary operator as inType, each read where it is when it can
+//  be. When the right takes no code to find, a constant or a local or field of
+//  this, nothing runs between finding the left and the operator, so the right is
+//  read in place and the left too, or found into inLeftScratch. Otherwise the
+//  right is found into inRightScratch after the left, which goes into inTemp,
+//  unless it is a constant or a local that finding the right does not write.
+//  ioRightWrites says whether finding the right writes any local: the first
+//  pass over the function finds out, and the passes after it read it. The
+//  first pass measures the left in inTemp, which needs as much as in place
+static void genOperands(CppiaCompiler *compiler, CppiaExpr *inLeft, CppiaExpr *inRight, ExprType inType,
+                        const JitVal &inTemp, const JitVal &inLeftScratch, const JitVal &inRightScratch,
+                        bool &ioRightWrites, JitVal &outLeft, JitVal &outRight)
+{
+   outRight = inRight->genOperand(compiler, inType, false);
+   if (outRight.valid())
+   {
+      outLeft = inLeft->genOperand(compiler, inType, false);
+      if (!outLeft.valid())
+      {
+         inLeft->genCode(compiler, inLeftScratch, inType);
+         outLeft = inLeftScratch;
+      }
+      return;
+   }
+
+   outLeft = ioRightWrites ? JitVal() : inLeft->genOperand(compiler, inType, true);
+   if (!outLeft.valid())
+   {
+      inLeft->genCode(compiler, inTemp, inType);
+      outLeft = inTemp;
+   }
+   int writes = compiler->localWrites();
+   inRight->genCode(compiler, inRightScratch, inType);
+   if (compiler->countingLocals())
+      ioRightWrites = compiler->localWrites()!=writes;
+   outRight = inRightScratch;
+}
+#endif
+
 struct BinOp : public CppiaExpr
 {
    CppiaExpr *left;
    CppiaExpr *right;
    ExprType type;
+   #ifdef CPPIA_JIT
+   // Whether finding the right operand writes a local, for genOperands
+   bool rightWrites;
+   #endif
 
    BinOp(CppiaStream &stream)
    {
       left = createCppiaExpr(stream);
       right = createCppiaExpr(stream);
       type = etFloat;
+      #ifdef CPPIA_JIT
+      rightWrites = true;
+      #endif
    }
 
    ExprType getType() HXCPP_OVERRIDE { return type; }
@@ -8229,28 +8312,28 @@ struct OpMult : public BinOp
       else if (destType==etInt || (left->getType()==etInt && right->getType()==etInt) )
       {
          JitTemp lval(compiler,jtInt);
-         left->genCode(compiler,lval,etInt);
-         right->genCode(compiler,sJitTemp0.as(jtInt),etInt);
+         JitVal l, r;
+         genOperands(compiler, left, right, etInt, lval, sJitTemp0.as(jtInt), sJitTemp0.as(jtInt), rightWrites, l, r);
          if (destType==etInt)
-            compiler->mult(inDest.as(jtInt),lval,sJitTemp0.as(jtInt),false);
+            compiler->mult(inDest.as(jtInt),l,r,false);
          else
          {
-            compiler->mult(sJitTemp1.as(jtInt),lval,sJitTemp0.as(jtInt),false);
+            compiler->mult(sJitTemp1.as(jtInt),l,r,false);
             compiler->convert(sJitTemp1.as(jtInt),etInt, inDest, destType);
          }
       }
       else
       {
          JitTemp lval(compiler,jtFloat);
-         left->genCode(compiler,lval,etFloat);
-         right->genCode(compiler,sJitTempF0,etFloat);
+         JitVal l, r;
+         genOperands(compiler, left, right, etFloat, lval, sJitTempF0, sJitTempF0, rightWrites, l, r);
          if (destType==etFloat && !isMemoryVal(inDest) )
          {
-            compiler->mult(inDest.as(jtFloat),lval,sJitTempF0,true);
+            compiler->mult(inDest.as(jtFloat),l,r,true);
          }
          else
          {
-            compiler->mult(sJitTempF1,lval,sJitTempF0,true);
+            compiler->mult(sJitTempF1,l,r,true);
             compiler->convert(sJitTempF1,etFloat, inDest, destType);
          }
       }
@@ -8289,28 +8372,28 @@ struct OpSub : public BinOp
       else if (destType==etInt || (left->getType()==etInt && right->getType()==etInt) )
       {
          JitTemp lval(compiler,jtInt);
-         left->genCode(compiler,lval,etInt);
-         right->genCode(compiler,sJitTemp0.as(jtInt),etInt);
+         JitVal l, r;
+         genOperands(compiler, left, right, etInt, lval, sJitTemp0.as(jtInt), sJitTemp0.as(jtInt), rightWrites, l, r);
          if (destType==etInt)
          {
-            compiler->sub(inDest.as(jtInt),lval,sJitTemp0,false);
+            compiler->sub(inDest.as(jtInt),l,r,false);
          }
          else
          {
-            compiler->sub(sJitTemp1.as(jtInt),lval,sJitTemp0,false);
+            compiler->sub(sJitTemp1.as(jtInt),l,r,false);
             compiler->convert(sJitTemp1.as(jtInt),etInt, inDest, destType);
          }
       }
       else
       {
          JitTemp lval(compiler,jtFloat);
-         left->genCode(compiler,lval,etFloat);
-         right->genCode(compiler,sJitTempF0,etFloat);
+         JitVal l, r;
+         genOperands(compiler, left, right, etFloat, lval, sJitTempF0, sJitTempF0, rightWrites, l, r);
          if (destType==etFloat)
-            compiler->sub(inDest.as(jtFloat),lval,sJitTempF0,true);
+            compiler->sub(inDest.as(jtFloat),l,r,true);
          else
          {
-            compiler->sub(sJitTempF1,lval,sJitTempF0,true);
+            compiler->sub(sJitTempF1,l,r,true);
             compiler->convert(sJitTempF1,etFloat, inDest, destType);
          }
       }
@@ -8356,15 +8439,15 @@ struct OpDiv : public BinOp
       else
       {
          JitTemp lval(compiler,jtFloat);
-         left->genCode(compiler,lval,etFloat);
-         right->genCode(compiler,sJitTempF0,etFloat);
+         JitVal l, r;
+         genOperands(compiler, left, right, etFloat, lval, sJitTempF0, sJitTempF0, rightWrites, l, r);
          if (destType==etFloat)
          {
-            compiler->fdiv(inDest,lval,sJitTempF0);
+            compiler->fdiv(inDest,l,r);
          }
          else
          {
-            compiler->fdiv(sJitTempF0,lval,sJitTempF0);
+            compiler->fdiv(sJitTempF0,l,r);
             compiler->convert(sJitTempF0, etFloat, inDest, destType);
          }
       }
@@ -8597,10 +8680,17 @@ struct BitOpBase : public CppiaIntExpr
 {
    CppiaExpr *left;
    CppiaExpr *right;
+   #ifdef CPPIA_JIT
+   // Whether finding the right operand writes a local, for genOperands
+   bool rightWrites;
+   #endif
    BitOpBase(CppiaStream &stream)
    {
       left = createCppiaExpr(stream);
       right = createCppiaExpr(stream);
+      #ifdef CPPIA_JIT
+      rightWrites = true;
+      #endif
    }
    const char *getName() HXCPP_OVERRIDE = 0;
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
@@ -8617,13 +8707,13 @@ struct BitOpBase : public CppiaIntExpr
    void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
    {
       JitTemp tLeft(compiler, jtInt);
-      left->genCode(compiler, tLeft, etInt);
-      right->genCode(compiler, sJitTemp2, etInt);
+      JitVal l, r;
+      genOperands(compiler, left, right, etInt, tLeft, sJitTemp0.as(jtInt), sJitTemp2, rightWrites, l, r);
       if (destType==etInt)
-         compiler->bitOp( getBitOp(), inDest, tLeft, sJitTemp2 );
+         compiler->bitOp( getBitOp(), inDest, l, r );
       else
       {
-         compiler->bitOp( getBitOp(), sJitTemp2.as(jtInt), tLeft, sJitTemp2 );
+         compiler->bitOp( getBitOp(), sJitTemp2.as(jtInt), l, r );
          compiler->convert(sJitTemp2, etInt, inDest, destType);
       }
    }
@@ -9107,31 +9197,31 @@ struct OpAdd : public BinOp
       else if (destType==etInt || (left->getType()==etInt && right->getType()==etInt) )
       {
          JitTemp temp(compiler,jtInt);
-         left->genCode(compiler,temp,etInt);
-         right->genCode(compiler,sJitTemp0,etInt);
+         JitVal l, r;
+         genOperands(compiler, left, right, etInt, temp, sJitTemp0.as(jtInt), sJitTemp0.as(jtInt), rightWrites, l, r);
          if (destType==etInt)
          {
-            compiler->add( inDest, temp, sJitTemp0.as(jtInt) );
+            compiler->add( inDest, l, r );
          }
          else
          {
-            compiler->add( sJitTemp0.as(jtInt), temp, sJitTemp0.as(jtInt) );
+            compiler->add( sJitTemp0.as(jtInt), l, r );
             compiler->convert(sJitTemp0, etInt, inDest, destType);
          }
       }
       else
       {
          JitTemp temp(compiler,jtFloat);
-         left->genCode(compiler,temp,etFloat);
-         right->genCode(compiler,sJitTempF0,etFloat);
+         JitVal l, r;
+         genOperands(compiler, left, right, etFloat, temp, sJitTempF0, sJitTempF0, rightWrites, l, r);
          if (destType==etObject || destType==etString)
          {
-            compiler->add( sJitTempF0, temp, sJitTempF0 );
+            compiler->add( sJitTempF0, l, r );
             compiler->convert(sJitTempF0, etFloat, inDest, destType);
          }
          else
          {
-            compiler->add( inDest, temp, sJitTempF0 );
+            compiler->add( inDest, l, r );
          }
       }
    }
@@ -9326,12 +9416,19 @@ struct OpCompareBase : public CppiaBoolExpr
    CppiaExpr *left;
    CppiaExpr *right;
    CompareType compareType;
+   #ifdef CPPIA_JIT
+   // Whether finding the right operand writes a local, for genOperands
+   bool rightWrites;
+   #endif
 
    OpCompareBase(CppiaStream &stream)
    {
       left = createCppiaExpr(stream);
       right = createCppiaExpr(stream);
       compareType = compDynamic;
+      #ifdef CPPIA_JIT
+      rightWrites = true;
+      #endif
    }
 
    const char *getName() HXCPP_OVERRIDE { return "OpCompare"; }
@@ -9479,18 +9576,18 @@ struct OpCompare : public OpCompareBase
          case compInt:
          {
             JitTemp lhs(compiler,jtInt);
-            left->genCode(compiler, lhs, etInt);
-            right->genCode(compiler, sJitTemp0, etInt);
+            JitVal l, r;
+            genOperands(compiler, left, right, etInt, lhs, sJitTemp0.as(jtInt), sJitTemp0.as(jtInt), rightWrites, l, r);
             return compiler->compare( (JitCompare)(inReverse ? COMPARE::reverse :COMPARE::compare),
-                                       lhs, sJitTemp0.as(jtInt), inLabel );
+                                       l, r, inLabel );
          }
 
          case compFloat:
          {
             JitTemp lhs(compiler,jtFloat);
-            left->genCode(compiler, lhs, etFloat);
-            right->genCode(compiler, sJitTempF0, etFloat);
-            return compiler->fcompare( (JitCompare)COMPARE::fcompare, lhs, sJitTempF0, inLabel, inReverse );
+            JitVal l, r;
+            genOperands(compiler, left, right, etFloat, lhs, sJitTempF0, sJitTempF0, rightWrites, l, r);
+            return compiler->fcompare( (JitCompare)COMPARE::fcompare, l, r, inLabel, inReverse );
          }
 
          case compString:

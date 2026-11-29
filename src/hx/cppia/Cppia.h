@@ -248,6 +248,11 @@ struct CppiaExpr : public CppiaOwned<CppiaExpr>
    virtual void genCode(CppiaCompiler *compiler,const JitVal &inDest=JitVal(),ExprType type=etNull);
    // TODO - array of JumpIds
    virtual JumpId genCompare(CppiaCompiler *compiler,bool inReverse, LabelId inLabel=0);
+   // This as inType where it is, for an operator to read in place: a constant,
+   //  or an Int or Float local or field of this, which takes no code to find.
+   //  With inAcrossCode, read after other code runs, only a constant or a local,
+   //  which only a write of that local changes. Not valid for anything else
+   virtual JitVal genOperand(CppiaCompiler *compiler, ExprType inType, bool inAcrossCode) { return JitVal(); }
    #endif
 };
 
