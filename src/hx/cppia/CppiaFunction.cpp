@@ -937,6 +937,19 @@ void CppiaFunction::markLazy()
 //  without a dynamic_cast: every CppiaClosure has the vtable in hx::gScriptClosureVTable,
 //  which is set before main, below
 
+// What the typed call from host code keeps out of line, or puts in line, so the
+//  path a callback takes stays short
+#if defined(_MSC_VER)
+  #define CPPIA_INLINE __forceinline
+  #define CPPIA_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+  #define CPPIA_INLINE inline __attribute__((always_inline))
+  #define CPPIA_NOINLINE __attribute__((noinline))
+#else
+  #define CPPIA_INLINE inline
+  #define CPPIA_NOINLINE
+#endif
+
 // One captured variable, of a size sTypeSize gives. Captures and frame slots can
 //  sit at any multiple of 4, so it copies bytes, but by a size the compiler knows
 //  where it can, which takes a move or two instead of a call
@@ -993,7 +1006,7 @@ public:
 
 
    // Writes this and the captured variables into the frame at inFrame
-   void enterFrame(unsigned char *inFrame)
+   CPPIA_INLINE void enterFrame(unsigned char *inFrame)
    {
       const unsigned char *base = ((unsigned char *)this) + sizeof(CppiaClosure);
       CppiaCtx::setSlot(inFrame, *(hx::Object * const *)base);
@@ -1042,7 +1055,7 @@ public:
    }
 
    // The result runInFrame left, boxed
-   static hx::Object *boxResult(CppiaCtx *ctx, ScriptCallable *inFunction)
+   static CPPIA_INLINE hx::Object *boxResult(CppiaCtx *ctx, ScriptCallable *inFunction)
    {
       switch(inFunction->returnType)
       {
@@ -1153,7 +1166,7 @@ public:
    // The result of a typed call, which wants inKind: as the function left it where
    //  that is the kind wanted, and otherwise boxed as __run returns it and converted
    //  as hx::callFunction converts that
-   void writeTypedResult(CppiaCtx *ctx, int inKind, void *outResult)
+   CPPIA_INLINE void writeTypedResult(CppiaCtx *ctx, int inKind, void *outResult)
    {
       ExprType type = function->returnType;
       switch(inKind)
@@ -1193,55 +1206,73 @@ public:
    // A call from host code through hx::callFunction (hx/TypedCall.h). When the
    //  function takes exactly these arguments and is compiled, it runs as jitted code
    //  calling a closure directly runs it: the arguments into a new frame as they are,
-   //  the captured variables after them, and its code called. Otherwise each argument
-   //  goes in as pushTypedArg has it, and the function runs as __run runs it
+   //  the captured variables after them, and its code called. That is all this does,
+   //  with the captures copied and the result written in line, since a host calls
+   //  back this way once for every event or element; anything else goes to
+   //  typedCallGeneral
    static void typedCall(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
    {
       CppiaClosure *closure = (CppiaClosure *)inClosure;
-      ScriptCallable *function = closure->function;
-      CppiaCtx *ctx = CppiaCtx::getCurrent();
-      AutoStack aut(ctx);
-      int count = inKinds & 15;
-      int resultKind = (inKinds>>28) & 7;
 
       #ifdef CPPIA_JIT
+      ScriptCallable *function = closure->function;
       CppiaFunc code;
-      unsigned char *frame = ctx->pointer;
-      if (function->typedCallMatch==inMatch && (code = function->getCompiled())!=0 &&
-            frame + function->stackSize <= ctx->stackEnd)
+      if (function->typedCallMatch==inMatch && (code = function->getCompiled())!=0)
       {
-         ctx->push( (hx::Object *)0 );
-         for(int a=0; a<count; a++)
+         CppiaCtx *ctx = CppiaCtx::getCurrent();
+         unsigned char *frame = ctx->pointer;
+         if (frame + function->stackSize <= ctx->stackEnd)
          {
-            const hx::TypedCallArg &arg = inArgs[a];
-            switch( (inKinds>>(4+3*a)) & 7 )
+            AutoStack aut(ctx);
+            // The slot for this, which enterFrame fills
+            ctx->pointer += sizeof(hx::Object *);
+            int count = inKinds & 15;
+            for(int a=0; a<count; a++)
             {
-               case hx::typedCallInt: ctx->pushInt(arg.intValue); break;
-               case hx::typedCallBool: ctx->pushInt(arg.boolValue); break;
-               case hx::typedCallFloat: ctx->pushFloat(arg.floatValue); break;
-               case hx::typedCallString: ctx->pushString(*arg.stringValue); break;
-               default: ctx->pushObject(arg.objectValue);
+               const hx::TypedCallArg &arg = inArgs[a];
+               switch( (inKinds>>(4+3*a)) & 7 )
+               {
+                  case hx::typedCallInt: ctx->pushInt(arg.intValue); break;
+                  case hx::typedCallBool: ctx->pushInt(arg.boolValue); break;
+                  case hx::typedCallFloat: ctx->pushFloat(arg.floatValue); break;
+                  case hx::typedCallString: ctx->pushString(*arg.stringValue); break;
+                  default: ctx->pushObject(arg.objectValue);
+               }
             }
+            closure->enterFrame(frame);
+            code(ctx);
+            ctx->frame = frame;
+            if (ctx->exception)
+               throwPending(ctx);
+            closure->writeTypedResult(ctx, (inKinds>>28) & 7, outResult);
+            return;
          }
-         closure->enterFrame(frame);
-         code(ctx);
-         ctx->frame = frame;
-         if (ctx->exception)
-         {
-            Dynamic caught = fromPendingException(ctx->exception);
-            ctx->exception = nullptr;
-            HX_STACK_DO_THROW(caught);
-         }
-         closure->writeTypedResult(ctx, resultKind, outResult);
-         return;
       }
       #endif
 
+      typedCallGeneral(closure, inKinds, inArgs, outResult);
+   }
+
+   // Any other typed call: each argument goes in as pushTypedArg has it, and the
+   //  function runs as __run runs it
+   static CPPIA_NOINLINE void typedCallGeneral(CppiaClosure *closure, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      CppiaCtx *ctx = CppiaCtx::getCurrent();
+      AutoStack aut(ctx);
+      int count = inKinds & 15;
       ctx->pointer += sizeof(hx::Object *);
       for(int a=0; a<count; a++)
          closure->pushTypedArg(ctx, a, (inKinds>>(4+3*a)) & 7, inArgs[a]);
       closure->runInFrame(ctx, count, true);
-      closure->writeTypedResult(ctx, resultKind, outResult);
+      closure->writeTypedResult(ctx, (inKinds>>28) & 7, outResult);
+   }
+
+   // Throws what compiled code left in ctx->exception
+   static CPPIA_NOINLINE void throwPending(CppiaCtx *ctx)
+   {
+      Dynamic caught = fromPendingException(ctx->exception);
+      ctx->exception = nullptr;
+      HX_STACK_DO_THROW(caught);
    }
 
    // For hx::scriptClosureResultKind: what the function returns, when it takes
