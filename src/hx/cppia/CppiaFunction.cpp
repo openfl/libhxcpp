@@ -264,6 +264,30 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
       jitCaptureMoves.push_back(end);
    }
    jitCaptureMoveList = jitCaptureMoves.data();
+
+   // The debugger reads and writes every local in the frame
+   jitLocals.clear();
+   #if !defined(HXCPP_DEBUGGER) && !defined(HXCPP_STACK_SCRIPTABLE)
+   for(std::map<int,CppiaStackVar *>::iterator i=layout.varMap.begin();i!=layout.varMap.end();++i)
+   {
+      CppiaStackVar *var = i->second;
+      // findVar leaves an empty entry for each variable it looked for outside
+      if (!var || var->capture || var->closureCaptured)
+         continue;
+      if (!args.empty() && var>=&args[0] && var<=&args.back())
+         continue;
+      bool isInt = var->expressionType==etInt && var->storeType==fsInt;
+      bool isFloat = var->expressionType==etFloat && var->storeType==fsFloat;
+      #ifdef HXCPP_ALIGN_FLOAT
+      isFloat = false;
+      #endif
+      if (isInt || isFloat)
+      {
+         JitLocal local = { var->stackPos, var->expressionType };
+         jitLocals.push_back(local);
+      }
+   }
+   #endif
    #endif
 
    #ifdef HXCPP_STACK_SCRIPTABLE
@@ -884,52 +908,57 @@ void ScriptCallable::genPushFrame(CppiaCompiler *compiler, int frameLocal)
 #endif
 
 
+// One pass over the function: a measure, the first of which also counts the
+//  uses of each local, or with inMeasure false after beginGeneration, the code
+void ScriptCallable::genPass(CppiaCompiler *compiler, bool inMeasure)
+{
+   #ifdef HXCPP_STACK_TRACE
+   int frameLocal = compiler->allocTempSize(sizeof(StackFrame));
+   #endif
+   #ifdef HXCPP_DEBUGGER
+   genZeroLocals(compiler);
+   #endif
+   genDefaults(compiler);
+   genModuleAnchor(compiler);
+
+   #ifdef HXCPP_STACK_TRACE
+   genPushFrame(compiler, frameLocal);
+   if (inMeasure)
+   {
+      compiler->setOnReturn( onReturn, frameLocal );
+      #ifdef HXCPP_STACK_LINE
+      compiler->setLineOffset( frameLocal + offsetof(StackFrame,lineNumber) );
+      #endif
+   }
+   #endif
+
+   body->genCode(compiler);
+
+   #ifdef HXCPP_STACK_TRACE
+   if (inMeasure)
+      compiler->freeTempSize(sizeof(StackFrame));
+   #endif
+}
+
 void ScriptCallable::compile()
 {
    if (!compiled && body)
    {
       CppiaCompiler *compiler = CppiaCompiler::create(stackSize);
+      for(size_t i=0;i<jitLocals.size();i++)
+         compiler->declareLocal(jitLocals[i].stackPos, getJitType(jitLocals[i].type));
 
-      // First pass calculates size...
-      #ifdef HXCPP_STACK_TRACE
-      int frameLocal = compiler->allocTempSize(sizeof(StackFrame));
-      #endif
-      #ifdef HXCPP_DEBUGGER
-      genZeroLocals(compiler);
-      #endif
-      genDefaults(compiler);
-      genModuleAnchor(compiler);
+      // The first pass measures the code and counts the uses of each local.
+      //  When the most used get registers, a second pass measures the code
+      //  with them in registers
+      genPass(compiler, true);
+      if (compiler->chooseLocalRegisters())
+         genPass(compiler, true);
 
-      #ifdef HXCPP_STACK_TRACE
-      genPushFrame(compiler, frameLocal);
-      compiler->setOnReturn( onReturn, frameLocal );
-         #ifdef HXCPP_STACK_LINE
-         compiler->setLineOffset( frameLocal + offsetof(StackFrame,lineNumber) );
-         #endif
-      #endif
-
-      body->genCode(compiler);
-
-      #ifdef HXCPP_STACK_TRACE
-      compiler->freeTempSize(sizeof(StackFrame));
-      #endif
       compiler->beginGeneration();
 
-      // Second pass does the job
-      #ifdef HXCPP_STACK_TRACE
-      frameLocal = compiler->allocTempSize(sizeof(StackFrame));
-      #endif
-      #ifdef HXCPP_DEBUGGER
-      genZeroLocals(compiler);
-      #endif
-      genDefaults(compiler);
-      genModuleAnchor(compiler);
-
-      #ifdef HXCPP_STACK_TRACE
-      genPushFrame(compiler, frameLocal);
-      #endif
-
-      body->genCode(compiler);
+      // The last pass does the job
+      genPass(compiler, false);
 
       CppiaFunc code = compiler->finishGeneration();
       // Another thread can find the code through compiled as soon as it is set

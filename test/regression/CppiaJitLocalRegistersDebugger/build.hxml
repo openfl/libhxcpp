@@ -1,0 +1,12 @@
+-cp ../CppiaJitLocalRegisters
+--main Main
+-cpp bin
+-D scriptable
+-D HXCPP_DEBUGGER
+--dce no
+-D dll_export=bin/host_classes.info
+--next
+-cp ../CppiaJitLocalRegisters
+--main Script
+-cppia bin/script.cppia
+-D dll_import=bin/host_classes.info

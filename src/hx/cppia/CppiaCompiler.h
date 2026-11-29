@@ -330,6 +330,23 @@ public:
    virtual JitVal  addLocal(const char *inName, JitType inType) = 0;
    virtual JitVal functionArg(int inIndex) = 0;
 
+   // A function's own Int or Float local, at inStackPos in its frame, that can
+   //  live in a saved register instead, declared before the first pass
+   virtual void declareLocal(int inStackPos, JitType inType) = 0;
+   // Where the local at inStackPos is: its frame slot, or the register it was
+   //  given. The first pass counts each use, inWrite when the code writes it
+   virtual JitVal local(int inStackPos, JitType inType, bool inWrite=false) = 0;
+   // How many times the code generated so far writes the local at inStackPos
+   virtual int  localWrites(int inStackPos) = 0;
+   // Whether this is the first pass, which counts the uses of the locals
+   virtual bool countingLocals() = 0;
+   // The uses in a loop weigh more
+   virtual void beginLoop() = 0;
+   virtual void endLoop() = 0;
+   // After the first pass, gives registers to the locals used most. When it
+   //  gives any, the code is measured again as it will be generated
+   virtual bool chooseLocalRegisters() = 0;
+
    
    virtual void convert(const JitVal &inSrc, ExprType inSrcType, const JitVal &inTarget, ExprType inToType, bool asBool=false) = 0;
    virtual void convertResult(ExprType inSrcType, const JitVal &inTarget, ExprType inToType) = 0;

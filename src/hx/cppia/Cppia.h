@@ -351,6 +351,15 @@ struct ScriptCallable : public CppiaDynamicExpr
    };
    std::vector<JitCaptureMove>  jitCaptureMoves;
    const JitCaptureMove         *jitCaptureMoveList;
+   // The function's own Int and Float locals, which the jit can keep in
+   //  registers: no argument, and none a closure shares
+   struct JitLocal
+   {
+      int stackPos;
+      ExprType type;
+   };
+   std::vector<JitLocal>        jitLocals;
+   void genPass(CppiaCompiler *compiler, bool inMeasure);
    #endif
 
    // What jitted code calling a closure of this function compares, interned by
@@ -627,6 +636,8 @@ struct CppiaStackVar : public CppiaOwned<CppiaStackVar>
    int      nameId;
    int      id;
    bool     capture;
+   // A closure in its function uses it, or it is a closure's copy of one
+   bool     closureCaptured;
    int      typeId;
    int      stackPos;
    int      fromStackPos;

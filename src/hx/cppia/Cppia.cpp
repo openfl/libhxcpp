@@ -98,6 +98,8 @@ CppiaStackVar *StackLayout::findVar(int inId)
    if (!var)
       return 0;
 
+   // The closure copies it from the frame that makes it, so the jit keeps it there
+   var->closureCaptured = true;
    CppiaStackVar *closureVar = new CppiaStackVar(var,size,captureSize);
    varMap[inId] = closureVar;
    captureVars.push_back(closureVar);
@@ -4622,7 +4624,9 @@ struct MemReference : public CppiaExpr
      }
      else
      {
-        JitFramePos target(offset, isBoolInt() ? jtByte : getJitType(getType()));
+        // An Int or Float local can be in a register
+        JitVal target = isBoolInt() ? (JitVal)JitFramePos(offset, jtByte) :
+                                      compiler->local(offset, getJitType(getType()));
         compiler->convert( target,getType(),inDest, destType, isBoolInt() );
      }
    }
@@ -4967,6 +4971,11 @@ struct MemReferenceSetter : public CppiaExpr
    CppiaExpr *object;
    CppiaExpr *value;
    AssignOp  op;
+   #ifdef CPPIA_JIT
+   // Whether finding the value of a compound assignment to a local writes that
+   //  local, which the jit's first pass over the function sees
+   bool      valueWritesTarget;
+   #endif
 
 
    MemReferenceSetter(MemReference<T,REFMODE> *inSrc, CppiaExpr *inValue, AssignOp inOp)
@@ -4976,6 +4985,9 @@ struct MemReferenceSetter : public CppiaExpr
       object = inSrc->object;
       pointer = inSrc->pointer;
       value = inValue;
+      #ifdef CPPIA_JIT
+      valueWritesTarget = true;
+      #endif
    }
    ExprType getType() HXCPP_OVERRIDE
    {
@@ -5047,6 +5059,18 @@ struct MemReferenceSetter : public CppiaExpr
    }
 
    #ifdef CPPIA_JIT
+   // The compound assignments genSetter makes on its operand in place, with
+   //  the value in a scratch register
+   bool directSetter()
+   {
+      if (getType()==etInt)
+         return op==aoAdd || op==aoSub || op==aoMult || op==aoAnd || op==aoOr ||
+                op==aoXOr || op==aoShl || op==aoShr || op==aoUShr;
+      if (getType()==etFloat)
+         return op==aoAdd || op==aoSub || op==aoMult || op==aoDiv;
+      return false;
+   }
+
    void genCode(CppiaCompiler *compiler, const JitVal &inDest,ExprType destType) HXCPP_OVERRIDE
    {
       JitType targetType = sizeof(T)==1 ? jtByte : sizeof(T)==2 ? jtShort : getJitType(getType());
@@ -5088,9 +5112,18 @@ struct MemReferenceSetter : public CppiaExpr
          case locStack:
             {
             JitVal target = REFMODE==locThis ?  (JitVal)JitThisPos(offset, targetType ) :
-                                                (JitVal)JitFramePos(offset,targetType );
+                            useTemp ?           (JitVal)JitFramePos(offset,targetType ) :
+                                                compiler->local(offset, targetType, true);
 
-            if (op==aoSet)
+            if (op!=aoSet && target.position==jposRegister && !valueWritesTarget && directSetter())
+            {
+               // A local in a register takes the operation in place, which reads
+               //  it after finding the value, so only where finding the value
+               //  does not write the local: the interpreter reads it before
+               genSetter(compiler, target, getType(), op, value);
+               compiler->convert( target, getType(),inDest, destType );
+            }
+            else if (op==aoSet)
             {
                if (useTemp)
                {
@@ -5119,9 +5152,12 @@ struct MemReferenceSetter : public CppiaExpr
             }
             else
             {
+               int writesBefore = REFMODE==locStack ? compiler->localWrites(offset) : 0;
                JitTemp tmp(compiler,getType());
                compiler->move(tmp,target);
                genSetter(compiler, tmp, getType(), op, value);
+               if (REFMODE==locStack && compiler->countingLocals())
+                  valueWritesTarget = compiler->localWrites(offset)!=writesBefore;
                compiler->move(target,tmp);
 
                #ifdef HXCPP_GC_GENERATIONAL
@@ -5424,7 +5460,11 @@ struct MemReferenceCrement : public CppiaExpr
             break;
 
          case locStack:
-            ioPtr = JitFramePos(offset,jtInt);
+            // An Int or Float local can be in a register
+            if (getType()==etInt || getType()==etFloat)
+               ioPtr = compiler->local(offset, getJitType(getType()), true);
+            else
+               ioPtr = JitFramePos(offset,jtInt);
             break;
       }
 
@@ -5432,7 +5472,11 @@ struct MemReferenceCrement : public CppiaExpr
       {
          case etInt:
             ioPtr.type = jtInt;
-            if ( inDest.type==jtVoid)
+            if ( inDest.type==jtVoid && ioPtr.position==jposRegister)
+            {
+               compiler->add( ioPtr, ioPtr, diff );
+            }
+            else if ( inDest.type==jtVoid)
             {
                compiler->move( sJitTemp1.as(jtInt), ioPtr );
                compiler->add( ioPtr,  sJitTemp1.as(jtInt), diff );
@@ -7263,6 +7307,20 @@ struct VarDecl : public CppiaVoidExpr
    #ifdef CPPIA_JIT
    void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
    {
+      // An Int or Float local can be in a register
+      if (var.expressionType==etInt || var.expressionType==etFloat)
+      {
+         JitVal reg = compiler->local(var.stackPos, getJitType(var.expressionType), true);
+         if (reg.position==jposRegister)
+         {
+            if (init)
+               init->genCode(compiler, reg, var.expressionType );
+            else
+               compiler->returnNull(reg, var.expressionType);
+            return;
+         }
+      }
+
       JitFramePos pos(var.stackPos,var.expressionType);
       if (init)
       {
@@ -7461,6 +7519,7 @@ struct WhileExpr : public CppiaVoidExpr
    #ifdef CPPIA_JIT
    void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
    {
+      compiler->beginLoop();
       LabelId oldCont = compiler->setContinuePos( compiler->addLabel() );
       QuickVec<JumpId> oldBreaks;
       compiler->swapBreakList(oldBreaks);
@@ -7485,6 +7544,7 @@ struct WhileExpr : public CppiaVoidExpr
 
       compiler->setContinuePos(oldCont);
       compiler->swapBreakList(oldBreaks);
+      compiler->endLoop();
    }
    #endif
 };
@@ -7859,7 +7919,7 @@ struct TryExpr : public CppiaVoidExpr
             compiler->move(exception, (void *)0);
             compiler->comeFrom(notNull);
             ExprType type = c.var.expressionType;
-            compiler->convert(exception, etObject, JitFramePos(c.var.stackPos, getJitType(type)), type);
+            compiler->convert(exception, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
             compiler->move(exception, (void *)0);
 
             c.body->genCode(compiler, inDest, destType);

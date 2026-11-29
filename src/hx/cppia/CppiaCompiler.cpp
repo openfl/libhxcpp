@@ -310,6 +310,23 @@ public:
    int maxFTempCount;
    int maxLocalSize;
 
+   // The locals that may live in registers, and how much the code uses each
+   struct LocalSlot
+   {
+      int     stackPos;
+      JitType type;
+      int     weight;
+      int     writes;
+      int     reg;
+   };
+   std::vector<LocalSlot> localSlots;
+   bool countingUses;
+   int  loopDepth;
+   // Saved registers past this, the frame and the context, and saved float
+   //  registers, that hold locals
+   int  localRegs;
+   int  localFRegs;
+
 
 
    CppiaJitCompiler(int inFrameSize)
@@ -317,6 +334,10 @@ public:
       maxTempCount = 0;
       maxFTempCount = 0;
       maxLocalSize = 0;
+      countingUses = true;
+      loopDepth = 0;
+      localRegs = 0;
+      localFRegs = 0;
       localSize = 0;
       compiler = 0;
       usesFrame = false;
@@ -374,29 +395,62 @@ public:
    }
 
 
+   int scratchCount()
+   {
+      #ifdef HXCPP_M64
+      // Add shadow space for native calls
+      return std::max(maxTempCount + (makesNativeCalls?4:0) ,1);
+      #else
+      return std::max(maxTempCount,1);
+      #endif
+   }
+
+   // Saved registers for locals, past the context, frame and this, the scratch
+   //  registers leave. On 32-bit x86 those past the first three are kept in
+   //  memory by sljit, so frame slots are as good
+   int freeLocalRegs()
+   {
+      #if (defined SLJIT_CONFIG_X86_32 && SLJIT_CONFIG_X86_32)
+      return 0;
+      #else
+      int saveds = std::min( (int)SLJIT_NUMBER_OF_SAVED_REGISTERS, (int)SLJIT_NUMBER_OF_REGISTERS - scratchCount() );
+      return std::max(saveds - 3, 0);
+      #endif
+   }
+
+   // Saved float registers for locals, none where the calling convention
+   //  saves no float register, as on x86-64 outside Windows
+   int freeLocalFRegs()
+   {
+      #if (defined SLJIT_CONFIG_X86_32 && SLJIT_CONFIG_X86_32)
+      return 0;
+      #else
+      int fsaveds = std::min( (int)SLJIT_NUMBER_OF_SAVED_FLOAT_REGISTERS, (int)SLJIT_NUMBER_OF_FLOAT_REGISTERS - maxFTempCount );
+      return std::max(fsaveds, 0);
+      #endif
+   }
+
    void beginGeneration() HXCPP_OVERRIDE
    {
+      // The second measure can need more scratch registers than the first,
+      //  and so leave too few saved registers for the locals: they stay in the
+      //  frame then, as the first pass measured them
+      if (localRegs>freeLocalRegs() || localFRegs>freeLocalFRegs())
+         clearLocalRegisters();
+      countingUses = false;
+
       compiler = sljit_create_compiler(NULL);
 
       int options = 0;
-      // S0 is the context, the function's one argument
-      int saveds = 1;
-      if (usesFrame && saveds<2)
-         saveds = 2;
-      if (usesThis && saveds<3)
-      {
+      // S0 is the context, the function's one argument, S1 the frame and S2
+      //  this, then the locals in registers. This is read from the frame
+      if (usesThis)
          usesFrame = true;
-         saveds = 3;
-      }
-      saveds = 3;
-      #ifdef HXCPP_M64
-      // Add shadow space for native calls
-      int scratches = std::max(maxTempCount + (makesNativeCalls?4:0) ,1);
-      #else
-      int scratches = std::max(maxTempCount,1);
-      #endif
+      int saveds = 3 + localRegs;
+      int scratches = scratchCount();
 
-      sljit_emit_enter(compiler, options, SLJIT_ARGS1V(P), scratches | SLJIT_ENTER_FLOAT(maxFTempCount), saveds, maxLocalSize);
+      sljit_emit_enter(compiler, options, SLJIT_ARGS1V(P), scratches | SLJIT_ENTER_FLOAT(maxFTempCount),
+                       saveds | SLJIT_ENTER_FLOAT(localFRegs), maxLocalSize);
       usesCtx = true;
 
       if (usesFrame)
@@ -410,6 +464,7 @@ public:
          move( sJitThis, JitFramePos(0) );
 
       frameSize = baseFrameSize;
+      localSize = 0;
       uncaught.setSize(0);
       catching = 0;
 
@@ -669,6 +724,127 @@ public:
    }
 
 
+   static bool slotBefore(const LocalSlot &inSlot, int inStackPos)
+   {
+      return inSlot.stackPos<inStackPos;
+   }
+
+   // The slots are kept in the order of their frame positions
+   LocalSlot *findLocal(int inStackPos)
+   {
+      std::vector<LocalSlot>::iterator i = std::lower_bound(localSlots.begin(), localSlots.end(), inStackPos, slotBefore);
+      if (i!=localSlots.end() && i->stackPos==inStackPos)
+         return &*i;
+      return 0;
+   }
+
+   void declareLocal(int inStackPos, JitType inType) HXCPP_OVERRIDE
+   {
+      std::vector<LocalSlot>::iterator i = std::lower_bound(localSlots.begin(), localSlots.end(), inStackPos, slotBefore);
+      if (i!=localSlots.end() && i->stackPos==inStackPos)
+         return;
+      LocalSlot slot = { inStackPos, inType, 0, 0, 0 };
+      localSlots.insert(i, slot);
+   }
+
+   JitVal local(int inStackPos, JitType inType, bool inWrite) HXCPP_OVERRIDE
+   {
+      LocalSlot *slot = findLocal(inStackPos);
+      if (slot)
+      {
+         if (countingUses)
+         {
+            // A use in a loop counts as eight outside it, and so on, to three deep
+            int weight = 1;
+            for(int d=0; d<loopDepth && d<3; d++)
+               weight *= 8;
+            slot->weight += weight;
+         }
+         if (inWrite)
+            slot->writes++;
+         if (slot->reg)
+         {
+            if (inType!=slot->type)
+               setError("Local register used as another type");
+            return JitReg(slot->reg, inType);
+         }
+      }
+      return JitFramePos(inStackPos, inType);
+   }
+
+   int localWrites(int inStackPos) HXCPP_OVERRIDE
+   {
+      LocalSlot *slot = findLocal(inStackPos);
+      return slot ? slot->writes : 0;
+   }
+
+   bool countingLocals() HXCPP_OVERRIDE
+   {
+      return countingUses;
+   }
+
+   void beginLoop() HXCPP_OVERRIDE { loopDepth++; }
+   void endLoop() HXCPP_OVERRIDE { loopDepth--; }
+
+   void clearLocalRegisters()
+   {
+      for(size_t i=0;i<localSlots.size();i++)
+         localSlots[i].reg = 0;
+      localRegs = 0;
+      localFRegs = 0;
+   }
+
+   static bool heavierSlot(const LocalSlot &a, const LocalSlot &b)
+   {
+      if (a.weight!=b.weight)
+         return a.weight>b.weight;
+      return a.stackPos<b.stackPos;
+   }
+
+   bool chooseLocalRegisters() HXCPP_OVERRIDE
+   {
+      countingUses = false;
+      clearLocalRegisters();
+
+      // A register costs a save and a restore on each call, so a local is
+      //  given one only for a few uses, or any in a loop
+      const int minWeight = 3;
+      int intFree = freeLocalRegs();
+      int floatFree = freeLocalFRegs();
+
+      std::vector<LocalSlot> byWeight(localSlots);
+      std::sort(byWeight.begin(), byWeight.end(), heavierSlot);
+      for(size_t i=0;i<byWeight.size();i++)
+      {
+         if (byWeight[i].weight<minWeight)
+            break;
+         LocalSlot *slot = findLocal(byWeight[i].stackPos);
+         if (slot->type==jtFloat)
+         {
+            if (localFRegs<floatFree)
+               slot->reg = SLJIT_FS(localFRegs++);
+         }
+         else if (localRegs<intFree)
+            slot->reg = SLJIT_S(3 + localRegs++);
+      }
+
+      if (!localRegs && !localFRegs)
+         return false;
+
+      // The next pass measures again from the start
+      frameSize = baseFrameSize;
+      localSize = 0;
+      loopDepth = 0;
+      continuePos = 0;
+      catching = 0;
+      uncaught.setSize(0);
+      allBreaks.setSize(0);
+      for(size_t i=0;i<localSlots.size();i++)
+         localSlots[i].writes = 0;
+      return true;
+   }
+
+
 
    void emit_op1(sljit_s32 op, const JitVal &inArg0, const JitVal &inArg1)
    {
@@ -736,7 +912,8 @@ public:
          case jposRegister:
             if (inVal.type==jtFloat || inVal.type==jtFloat32)
             {
-               if (inVal.reg0>=maxFTempCount)
+               // A local's saved float register is not a scratch one
+               if (inVal.reg0>=maxFTempCount && inVal.reg0<=SLJIT_NUMBER_OF_FLOAT_REGISTERS - localFRegs)
                   maxFTempCount = inVal.reg0+1;
             }
             else if (inVal.reg0<=3 && inVal.reg0>=maxTempCount)
@@ -1237,9 +1414,17 @@ public:
             jumpDone.push_back( jump() );
 
             comeFrom(notInt);
-            // Not Int/Float ...
+            // Not Int/Float ... The helper writes through a pointer, so a
+            //  register gets the value from a temporary
             add( sJitArg0, sJitTemp0.as(jtPointer), inOffset );
-            callNative( (void *)variantToFloat, sJitArg0, inDest.as(jtFloat) );
+            if (isMemoryVal(inDest))
+               callNative( (void *)variantToFloat, sJitArg0, inDest.as(jtFloat) );
+            else
+            {
+               JitTemp temp(this,jtFloat);
+               callNative( (void *)variantToFloat, sJitArg0, temp );
+               move( inDest.as(jtFloat), temp );
+            }
             jumpDone.push_back( jump() );
 
             comeFrom(isFloat);
@@ -1546,7 +1731,9 @@ public:
             add( sJitArg0, inArg0.getReg().as(jtPointer), inArg0.offset);
          else
          {
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg0 );
             add(sJitArg0, temp.getReg().as(jtPointer), temp.offset);
@@ -1580,7 +1767,9 @@ public:
                setError("Passing string value in register error");
             }
 
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg0 );
             add(sJitArg0, temp.getReg().as(jtPointer), temp.offset);
@@ -1603,7 +1792,9 @@ public:
             {
                setError("Passing string value in register error");
             }
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg1 );
             add(sJitArg1, temp.getReg().as(jtPointer), temp.offset);
@@ -1640,7 +1831,9 @@ public:
                setError("Passing string value in register error");
             }
 
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg0 );
             add(sJitArg0, temp.getReg().as(jtPointer), temp.offset);
@@ -1661,7 +1854,9 @@ public:
             {
                setError("Passing string value in register error");
             }
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg1 );
             add(sJitArg1, temp.getReg().as(jtPointer), temp.offset);
@@ -1682,7 +1877,9 @@ public:
             {
                setError("Passing string value in register error");
             }
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg2 );
             add(sJitArg2, temp.getReg().as(jtPointer), temp.offset);
