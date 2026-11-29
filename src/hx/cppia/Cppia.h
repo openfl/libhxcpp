@@ -338,6 +338,20 @@ struct ScriptCallable : public CppiaDynamicExpr
       int size;
    };
    std::vector<CaptureCopy>     captureCopies;
+   #ifdef CPPIA_JIT
+   // The copies a call makes, for jitted code calling a closure of this function
+   //  to make in line: the moves of a word that each capture takes, then the
+   //  moves of the 4 bytes some captures have past their last word, each of the
+   //  two parts ended by a move with a stackPos of -1. jitCaptureMoveList is the
+   //  first move, which jitted code reads
+   struct JitCaptureMove
+   {
+      int stackPos;
+      int capturePos;
+   };
+   std::vector<JitCaptureMove>  jitCaptureMoves;
+   const JitCaptureMove         *jitCaptureMoveList;
+   #endif
 
    // What jitted code calling a closure of this function compares, interned by
    //  internCallSignature: the arguments' types, and those with the return type.
@@ -447,10 +461,14 @@ int internCallSignature(const std::string &inSignature);
 // The letter a call signature ends with for a function returning inType
 char callReturnCode(ExprType inType);
 #ifdef CPPIA_JIT
-// The compiled code of the script closure inFunction, with its this and captured
-//  variables written to the frame at ctx->frame, when its function's signature is
-//  inSignature and its frame fits the stack; 0 when the call must go the general way
-CppiaFunc enterScriptClosure(CppiaCtx *ctx, hx::Object *inFunction, int inSignature);
+// Emits a call of the script closure in inClosure, a temporary, as a call of its
+//  compiled code, when its function's signature is inSignature, compared with its
+//  full signature when inReturns and its arguments' otherwise, its code is compiled
+//  and its frame, at inFramePos in this one and already in ctx->frame, fits the
+//  stack. Its this and captured variables go into that frame first. Each jump to
+//  where the call must go the general way instead is added to outGeneral
+void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
+                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral);
 #endif
 CppiaClassInfo *getScriptClassInfo(hx::Object *inClass);
 hx::Object *createEnumClosure(struct CppiaEnumConstructor &inContructor);

@@ -4086,21 +4086,22 @@ struct Call : public CppiaDynamicExpr
       // restore frame size
       }
 
-      compiler->add(sJitCtxFrame, sJitFrame, compiler->getCurrentFrameSize());
+      int framePos = compiler->getCurrentFrameSize();
+      compiler->add(sJitCtxFrame, sJitFrame, framePos);
 
       ExprType resultType = destType==etNull ? etVoid : destType;
 
       // A script closure whose function takes these arguments, and gives the result
       //  wanted, as they are, and is compiled, is called as a direct call calls,
-      //  with its result where the general way leaves one
+      //  with its result where the general way leaves one. The checks and the copy
+      //  of its captured variables are in line, so the call makes no other
+      std::vector<JumpId> general;
       int signature = internCallSignature(resultType==etVoid ? argSignature : argSignature + callReturnCode(resultType));
-      compiler->callNative((void *)enterScriptClosure, sJitCtx, functionObject, JitVal(signature));
-      compiler->move(sJitTemp1.as(jtPointer), sJitReturnReg.as(jtPointer));
-      JumpId general = compiler->compare(cmpP_EQUAL, sJitTemp1.as(jtPointer), (void *)0);
-      compiler->call(sJitTemp1, sJitCtx);
+      genScriptClosureCall(compiler, functionObject, framePos, signature, resultType!=etVoid, general);
       compiler->setMaxPointer();
       JumpId called = compiler->jump();
-      compiler->comeFrom(general);
+      for(int i=0;i<general.size();i++)
+         compiler->comeFrom(general[i]);
 
       void *helper = 0;
       switch(resultType)

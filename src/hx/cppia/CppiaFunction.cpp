@@ -11,6 +11,11 @@ namespace hx
 
 static int sTypeSize[] = { 0, 0, sizeof(hx::Object *), sizeof(String), sizeof(Float), sizeof(int) };
 
+#ifdef CPPIA_JIT
+// The moves of a function that captures nothing, which one not linked has too
+static const ScriptCallable::JitCaptureMove sNoCaptureMoves[] = { { -1, 0 }, { -1, 0 } };
+#endif
+
 // --- ScriptCallable ----------------------------------------------------
 
 String sInvalidArgCount = HX_CSTRING("Invalid arguement count");
@@ -43,6 +48,7 @@ ScriptCallable::ScriptCallable(CppiaStream &stream)
    compiled = 0;
    ownsCompiled = false;
    lazy = false;
+   jitCaptureMoveList = sNoCaptureMoves;
    #endif
    for(int a=0;a<argCount;a++)
    {
@@ -75,6 +81,7 @@ ScriptCallable::ScriptCallable(CppiaExpr *inBody) : CppiaDynamicExpr(inBody)
    compiled = 0;
    ownsCompiled = false;
    lazy = false;
+   jitCaptureMoveList = sNoCaptureMoves;
    #endif
 }
 
@@ -155,6 +162,7 @@ ScriptCallable::ScriptCallable(CppiaModule &inModule,ScriptNamedFunction *inFunc
    compiled = inFunction->execute;
    ownsCompiled = false;
    lazy = false;
+   jitCaptureMoveList = sNoCaptureMoves;
    #endif
 }
 
@@ -232,6 +240,31 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
       CaptureCopy copy = { var->stackPos, var->capturePos, var->fromStackPos, sTypeSize[var->expressionType] };
       captureCopies.push_back(copy);
    }
+
+   #ifdef CPPIA_JIT
+   // Every size is a whole number of 4 bytes, so a capture's words, and on 64
+   //  bits the 4 bytes some have past them, move all of it
+   jitCaptureMoves.clear();
+   for(int part=0;part<2;part++)
+   {
+      for(int i=0;i<captureCopies.size();i++)
+      {
+         const CaptureCopy &copy = captureCopies[i];
+         int words = copy.size - copy.size % (int)sizeof(void *);
+         int from = part==0 ? 0 : words;
+         int to = part==0 ? words : copy.size;
+         int step = part==0 ? (int)sizeof(void *) : (int)sizeof(int);
+         for(int at=from; at<to; at+=step)
+         {
+            JitCaptureMove move = { copy.stackPos + at, copy.capturePos + at };
+            jitCaptureMoves.push_back(move);
+         }
+      }
+      JitCaptureMove end = { -1, 0 };
+      jitCaptureMoves.push_back(end);
+   }
+   jitCaptureMoveList = jitCaptureMoves.data();
+   #endif
 
    #ifdef HXCPP_STACK_SCRIPTABLE
    std::swap(varMap,layout.varMap);
@@ -1461,23 +1494,66 @@ hx::Object *boxScriptClosureResult(CppiaCtx *ctx, ScriptCallable *inFunction)
 }
 
 #ifdef CPPIA_JIT
-CppiaFunc SLJIT_FUNC enterScriptClosure(CppiaCtx *ctx, hx::Object *inFunction, int inSignature)
+void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
+                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral)
 {
-   if (!inFunction || *(void **)inFunction!=hx::gScriptClosureVTable)
-      return 0;
-   CppiaClosure *closure = (CppiaClosure *)inFunction;
-   ScriptCallable *function = closure->function;
-   if (function->callSigFull!=inSignature && function->callSigArgs!=inSignature)
-      return 0;
+   typedef ScriptCallable::JitCaptureMove Move;
+   JitReg closure = sJitTemp1;
+   JitReg function = sJitTemp2;
+
+   // A CppiaClosure, told by its vtable as scriptClosureTarget tells it. A call
+   //  that wants no result has the signature of the arguments alone, which only
+   //  callSigArgs can be, and any other has a return type, which only callSigFull
+   //  can have
+   compiler->move(closure.as(jtPointer), inClosure);
+   outGeneral.push_back( compiler->compare(cmpP_EQUAL, closure.as(jtPointer), (void *)0) );
+   outGeneral.push_back( compiler->compare(cmpP_NOT_EQUAL, closure.star(jtPointer), JitVal(hx::gScriptClosureVTable)) );
+   compiler->move(function.as(jtPointer), closure.star(jtPointer, offsetof(CppiaClosure,function)));
+   int signature = inReturns ? offsetof(ScriptCallable,callSigFull) : offsetof(ScriptCallable,callSigArgs);
+   outGeneral.push_back( compiler->compare(cmpI_NOT_EQUAL, function.star(jtInt, signature), JitVal(inSignature)) );
+
    // Not compiled yet, it compiles on the general way. Its captured variables go
-   //  past the arguments, which the caller's frame made room for, so the whole
-   //  frame must fit before the function's own check of the stack
-   CppiaFunc code = function->getCompiled();
-   unsigned char *frame = ctx->frame;
-   if (!code || frame + function->stackSize > ctx->stackEnd)
-      return 0;
-   closure->enterFrame(frame);
-   return code;
+   //  past the arguments, which this frame made room for, so the whole frame must
+   //  fit before the function's own check of the stack
+   JitTemp code(compiler, jtPointer);
+   compiler->move(sJitTemp0.as(jtPointer), function.star(jtPointer, offsetof(ScriptCallable,compiled)));
+   outGeneral.push_back( compiler->compare(cmpP_EQUAL, sJitTemp0.as(jtPointer), (void *)0) );
+   compiler->move(code, sJitTemp0.as(jtPointer));
+   compiler->move(sJitTemp0.as(jtInt), function.star(jtInt, offsetof(ScriptCallable,stackSize)));
+   compiler->add(sJitTemp0.as(jtPointer), sJitTemp0.as(jtPointer), sJitCtxFrame);
+   outGeneral.push_back( compiler->compare(cmpP_GREATER, sJitTemp0.as(jtPointer),
+                            sJitCtx.star(jtPointer, offsetof(CppiaCtx,stackEnd))) );
+
+   // What enterFrame writes: this, then each capture by its moves, a word at a
+   //  time and then the 4 bytes past the words, from the closure to the frame
+   int captures = (int)sizeof(CppiaClosure);
+   compiler->move(JitFramePos(inFramePos, jtPointer), closure.star(jtPointer, captures));
+   JitReg move = sJitTemp2;
+   compiler->move(move.as(jtPointer), function.star(jtPointer, offsetof(ScriptCallable,jitCaptureMoveList)));
+   for(int part=0; part<2; part++)
+   {
+      JitType type = part==0 ? jtPointer : jtInt;
+      if (part==1)
+      {
+         // On 32 bits a word is 4 bytes, and the second part is always empty
+         if (sizeof(void *)==sizeof(int))
+            break;
+         // Past the end of the first part
+         compiler->add(move.as(jtPointer), move.as(jtPointer), JitVal((int)sizeof(Move)));
+      }
+      JumpId none = compiler->compare(cmpI_EQUAL, move.star(jtInt, offsetof(Move,stackPos)), JitVal(-1));
+      LabelId next = compiler->addLabel();
+      compiler->move(sJitTemp0.as(jtInt), move.star(jtInt, offsetof(Move,capturePos)));
+      compiler->add(sJitTemp0.as(jtPointer), sJitTemp0.as(jtPointer), inClosure);
+      compiler->move(sJitTemp1.as(jtInt), move.star(jtInt, offsetof(Move,stackPos)));
+      compiler->add(sJitTemp1.as(jtPointer), sJitTemp1.as(jtPointer), sJitFrame);
+      compiler->move(sJitTemp1.star(type, inFramePos), sJitTemp0.star(type, captures));
+      compiler->add(move.as(jtPointer), move.as(jtPointer), JitVal((int)sizeof(Move)));
+      compiler->compare(cmpI_NOT_EQUAL, move.star(jtInt, offsetof(Move,stackPos)), JitVal(-1), next);
+      compiler->comeFrom(none);
+   }
+
+   compiler->call(code, sJitCtx);
 }
 #endif
 
