@@ -16,6 +16,7 @@ class Script {
 			case "call_by_name": new CallByName();
 			case "host_sort": new HostSort();
 			case "host_statics": new HostStatics();
+			case "closure_expr": new ClosureExpr();
 			default: throw 'Unknown CPPIA workload ${CppiaBridge.name}';
 		};
 	}
@@ -374,6 +375,21 @@ class HostStatics implements CppiaWorkload {
 			sum += values[i & 15];
 			CppiaBridge.last = values;
 		}
+		return sum;
+	}
+}
+
+// A closure whose result is an operand of an operator, as fib(n - 1) + fib(n - 2)
+// is: a call's result has no type of its own, so the operator takes it as a Dynamic
+class ClosureExpr implements CppiaWorkload {
+	public function new() {}
+
+	public function run():Int {
+		var scale = 3;
+		var f = function(x:Int):Int return (x * scale) & 4095;
+		var sum = 0;
+		for (i in 0...200000)
+			sum = (sum + f(i) % 1000) & 0xffffff;
 		return sum;
 	}
 }
