@@ -1,0 +1,21 @@
+-- compiled
+host ints TInt true true -2, TInt true true -1, TInt true true 0, TInt true true 1, TInt true true 255, TInt true true 256, TInt true true 1000, TInt true true 1023, TInt true true 1024, TInt true true 1025, TInt true true 70000, TInt true true -70000, TInt true true 2147483647
+host floats TInt true true -1, TInt true true 0, TFloat true true -0, TFloat false true 0.5, TInt true true 255, TFloat true true 256, TFloat true true 300, TFloat true true 1023, TFloat true true 1024, TFloat true true -2, TFloat false true 1e+300
+script ints TInt true true -2, TInt true true -1, TInt true true 0, TInt true true 1, TInt true true 255, TInt true true 256, TInt true true 1000, TInt true true 1023, TInt true true 1024, TInt true true 1025, TInt true true 70000, TInt true true -70000, TInt true true 2147483647
+script floats TInt true true -1, TInt true true 0, TFloat true true -0, TFloat false true 0.5, TInt true true 255, TFloat true true 256, TFloat true true 300, TFloat true true 1023, TFloat true true 1024, TFloat true true -2, TFloat false true 1e+300
+kept 14246250 -1000 500 4999 1499.5
+sum 4855000
+-- script, JIT off
+host ints TInt true true -2, TInt true true -1, TInt true true 0, TInt true true 1, TInt true true 255, TInt true true 256, TInt true true 1000, TInt true true 1023, TInt true true 1024, TInt true true 1025, TInt true true 70000, TInt true true -70000, TInt true true 2147483647
+host floats TInt true true -1, TInt true true 0, TFloat true true -0, TFloat false true 0.5, TInt true true 255, TFloat true true 256, TFloat true true 300, TFloat true true 1023, TFloat true true 1024, TFloat true true -2, TFloat false true 1e+300
+script ints TInt true true -2, TInt true true -1, TInt true true 0, TInt true true 1, TInt true true 255, TInt true true 256, TInt true true 1000, TInt true true 1023, TInt true true 1024, TInt true true 1025, TInt true true 70000, TInt true true -70000, TInt true true 2147483647
+script floats TInt true true -1, TInt true true 0, TFloat true true -0, TFloat false true 0.5, TInt true true 255, TFloat true true 256, TFloat true true 300, TFloat true true 1023, TFloat true true 1024, TFloat true true -2, TFloat false true 1e+300
+kept 14246250 -1000 500 4999 1499.5
+sum 4855000
+-- script, JIT on
+host ints TInt true true -2, TInt true true -1, TInt true true 0, TInt true true 1, TInt true true 255, TInt true true 256, TInt true true 1000, TInt true true 1023, TInt true true 1024, TInt true true 1025, TInt true true 70000, TInt true true -70000, TInt true true 2147483647
+host floats TInt true true -1, TInt true true 0, TFloat true true -0, TFloat false true 0.5, TInt true true 255, TFloat true true 256, TFloat true true 300, TFloat true true 1023, TFloat true true 1024, TFloat true true -2, TFloat false true 1e+300
+script ints TInt true true -2, TInt true true -1, TInt true true 0, TInt true true 1, TInt true true 255, TInt true true 256, TInt true true 1000, TInt true true 1023, TInt true true 1024, TInt true true 1025, TInt true true 70000, TInt true true -70000, TInt true true 2147483647
+script floats TInt true true -1, TInt true true 0, TFloat true true -0, TFloat false true 0.5, TInt true true 255, TFloat true true 256, TFloat true true 300, TFloat true true 1023, TFloat true true 1024, TFloat true true -2, TFloat false true 1e+300
+kept 14246250 -1000 500 4999 1499.5
+sum 4855000

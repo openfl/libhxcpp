@@ -21,6 +21,7 @@ CppiaAdoptLayouts: compares the cppia JIT, which Emscripten has not
 CppiaArrayAccess: its host is the first --next section, which -D emscripten does not reach
 CppiaBreakpoints: threads
 CppiaClosureCaptures: its host is the first --next section, which -D emscripten does not reach
+CppiaDynamicBoxes: its host is the first --next section, which -D emscripten does not reach
 CppiaHostArgs: processes
 CppiaHostClosureCalls: its host is the first --next section, which -D emscripten does not reach
 CppiaHostFunctionOrder: its host is the first --next section, which -D emscripten does not reach

@@ -3,6 +3,7 @@
 #include <hxMath.h>
 #include <stdio.h>
 #include <atomic>
+#include <new>
 
 using namespace hx;
 
@@ -360,11 +361,13 @@ Dynamic CreateDynamicStruct(const void *inValue, int inSize, DynamicHandlerFunc 
 
 // --- Dynamic -------------------------------------------------
 
-// Boxed values from -1 to 255, made once and shared by every thread. A slot is
+// Boxed Ints from -1 to 1023 (whole Floats and Int64s to 255), made once and shared by every thread. A slot is
 // published with a release and read with an acquire, so a thread that finds a
 // box also sees it built. Two threads may both make one: the first is kept, and
 // the other is a small constant allocation that is never used.
-static std::atomic<hx::Object *> sConstDynamicInts[256+1];
+// Ints from -1 to below this are boxed once and shared
+enum { sConstIntEnd = 1024 };
+static std::atomic<hx::Object *> sConstDynamicInts[sConstIntEnd+1];
 static std::atomic<hx::Object *> sConstDynamicInt64s[256+1];
 
 template<typename DATA>
@@ -385,11 +388,26 @@ static hx::Object *fromSmallInt64(int inVal)
    return constBox<Int64Data>(sConstDynamicInt64s[inVal+1], inVal);
 }
 
-static hx::Object *fromInt(int inVal)
+// A new box for an Int or a Float, made with the allocator's fast path in line, as
+//  generated code makes one for every such value a Dynamic holds. new reaches it
+//  through calls the compiler need not inline
+template<typename DATA, typename VALUE>
+static inline hx::Object *newBox(VALUE inValue, const char *inName)
 {
-   if (inVal>=-1 && inVal<256)
+   hx::ImmixAllocator *alloc = HX_CTX_GET;
+   #ifdef HXCPP_DEBUG
+   if (!alloc)
+      hx::BadImmixAlloc();
+   #endif
+   void *memory = hx::ImmixAllocator::allocInline(alloc, sizeof(DATA), false, inName);
+   return ::new (memory) DATA(inValue);
+}
+
+static inline hx::Object *fromInt(int inVal)
+{
+   if (inVal>=-1 && inVal<sConstIntEnd)
       return constBox<IntData>(sConstDynamicInts[inVal+1], inVal);
-   return (hx::Object *)new IntData(inVal);
+   return newBox<IntData>(inVal, "Int");
 }
 
 Dynamic::Dynamic(bool inVal) : super( inVal ? hx::DynTrue.mPtr : hx::DynFalse.mPtr ) { }
@@ -450,12 +468,14 @@ Dynamic::Dynamic(char32_t inVal)
 
 Dynamic::Dynamic(double inVal)
 {
+   // A whole Float boxes as an Int from -1 to 255 only, as it always has, since
+   //  Type.typeof and Std.isOfType tell the two boxes apart
    if ( inVal>=-1 && inVal<256 && (int)inVal==inVal && !(inVal==0 && signbit(inVal)) )
    {
       mPtr = constBox<IntData>(sConstDynamicInts[(int)inVal+1], (int)inVal);
    }
    else
-      mPtr = (hx::Object *)new DoubleData(inVal);
+      mPtr = newBox<DoubleData>(inVal, "Float");
 }
 
 
