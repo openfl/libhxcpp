@@ -360,7 +360,7 @@ jobs:
 
 
   # The test suites on every platform with the stable Haxe; nightly.yml runs
-  # them with the Haxe nightly build once a day
+  # them with the Haxe nightly build when started by hand
   # They wait for the quick checks, so a header or GC define that does not
   # compile fails in a minute instead of after every platform has queued
   platforms:

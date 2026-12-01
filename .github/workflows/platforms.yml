@@ -1,6 +1,7 @@
 name: platforms
 # The test suites on every platform, for one version of Haxe. main runs them
-# with the stable Haxe on every change, and nightly with the Haxe nightly build.
+# with the stable Haxe on every change, and nightly with the Haxe nightly build
+# when started by hand.
 on:
   workflow_call:
     inputs:

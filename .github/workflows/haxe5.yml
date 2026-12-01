@@ -1,27 +1,16 @@
 name: haxe 5 preview
-# Not on pull requests: its failures are only warnings, and main runs it once
-# a change lands
+# Only when started by hand from the Actions tab: Haxe 5 is not a target while
+# it is unreleased and still changing, so no push runs it
 on:
-  push:
-    branches: [main, 'release/**']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE.txt'
-      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 
-# A newer push to the same branch or pull request supersedes the run in progress,
-# except on main and release branches
+# A newer run on the same branch supersedes the one in progress
 concurrency:
-  # Each push to main or a release branch is its own group, so every commit
-  # there gets a complete result; elsewhere the newest push wins
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && github.sha) || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Haxe 5 is not released, so its failures are warnings: with warn_only, a
-# failing step leaves its job green, and the warnings job below lists the
-# jobs that had one. Each failure still gets an issue, but it holds back
+# Failures are warnings: with warn_only, a failing step leaves its job green,
+# and the warnings job below lists the jobs that had one. They hold back
 # neither a merge nor a release (CONTRIBUTING.md).
 jobs:
   # Haxe 5.0.0-preview.1 passes API level 500 but generates code for the level

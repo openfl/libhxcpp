@@ -1,10 +1,9 @@
 name: nightly
-# The test suites with the Haxe nightly build, once a day and by hand. It does
-# not gate releases, which check main's run: a regression in Haxe itself shows
-# here without blocking one.
+# The test suites with the Haxe nightly build, when started by hand from the
+# Actions tab. Haxe 5 is not a target while it is unreleased and still
+# changing, so this has no schedule. It does not gate releases, which check
+# main's run.
 on:
-  schedule:
-    - cron: '0 6 * * *'
   workflow_dispatch:
 
 concurrency:
