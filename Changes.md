@@ -8,6 +8,11 @@ libhxcpp 6.1.0 (unreleased)
 * Fixed the compile cache removing what builds still use when it trims to HXCPP_CACHE_MB, or with "cache days": it took an entry's last use from its access and change times, which reusing it changes neither, as an object up to date in the cache is linked from there and Windows does not update access times. So objects every build reused looked as old as when they were compiled, went first, and were compiled again. Each target now lists in the cache's .used folder what its last build took from the cache, reused or not, and trimming takes that list's date as their last use; no object's date changes, so a build with nothing to do still links nothing. "cache details" shows that date (HaxeFoundation/hxcpp#1469)
 * Fixed builds on a Windows ARM64 machine using the x86-hosted MSVC, which Windows runs emulated in 32 bits and which can run out of memory on a precompiled header: setup asked for it for ARM64 desktop and WinRT builds, through Visual Studio's VsDevCmd and through HXCPP_MSVC_VER's vcvars scripts alike. The ARM64-hosted compiler is used now when it is installed, else the x64-hosted one, which runs emulated with a 64-bit address space, and the x86-hosted one only when neither is. CI runs the core suites on Windows ARM64 (HaxeFoundation/hxcpp#1400)
 
+libhxcpp 6.0.4
+------------------------------------------------------------
+
+* Fixed a String's or a typed Array's indexOf and lastIndexOf not compiling when the start is read from a Dynamic field, as in text.indexOf(" ", o.start): since 6.0.0 an Int start has an overload of its own, and the hx::Val of a field read converts to both an Int and a Dynamic, so the call was ambiguous (C2668 on MSVC, "call to member function 'indexOf' is ambiguous" on clang). Such a start goes to the Dynamic overload again, as every start did before 6.0.0, and an Int start is still not boxed
+
 libhxcpp 6.0.3
 ------------------------------------------------------------
 
