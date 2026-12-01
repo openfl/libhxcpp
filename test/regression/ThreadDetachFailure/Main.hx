@@ -27,6 +27,24 @@ static bool detachRefused() { return refusedDetaches > 0; }
 #else
 static bool detachRefused() { return true; }
 #endif
+
+// Under ThreadSanitizer, which this pthread_detach bypasses, every thread
+// the runtime kept looks like a leak at exit, as none was detached or joined.
+// That is what this tests, so leaks are not reported here; anything else
+// still fails the run. TSAN_OPTIONS, which the CI job sets, adds to these.
+#if defined(__SANITIZE_THREAD__)
+#define THREAD_DETACH_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define THREAD_DETACH_TSAN 1
+#endif
+#endif
+#ifdef THREAD_DETACH_TSAN
+extern "C" __attribute__((visibility("default"), used)) const char *__tsan_default_options()
+{
+	return "report_thread_leaks=0";
+}
+#endif
 ')
 class Main {
 	static function main() {
