@@ -2,6 +2,9 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+libhxcpp 6.0.4
+------------------------------------------------------------
+
 * Fixed a String's or a typed Array's indexOf and lastIndexOf not compiling when the start is read from a Dynamic field, as in text.indexOf(" ", o.start): since 6.0.0 an Int start has an overload of its own, and the hx::Val of a field read converts to both an Int and a Dynamic, so the call was ambiguous (C2668 on MSVC, "call to member function 'indexOf' is ambiguous" on clang). Such a start goes to the Dynamic overload again, as every start did before 6.0.0, and an Int start is still not boxed
 
 libhxcpp 6.0.3
