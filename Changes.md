@@ -2,6 +2,8 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a cppia call to a host function with the wrong number of arguments leaving the type of its result unset: an addition, comparison, negation or switch on the result, as thing.add(1, 2) + 1, read that type while the module linked, which is undefined, before the load failed naming the call. The fuzz job's UBSan build reported it. The call takes its type from the host's signature when it is made
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 

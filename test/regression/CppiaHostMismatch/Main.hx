@@ -29,6 +29,8 @@ class Main {
 			Host.enableJit(jit);
 			check('jit $jit: a call with the wrong argument count fails to load, naming it', load("argcount"),
 				"caught Could not link Thing.add with 2 arguments: the host's takes 1");
+			check('jit $jit: so does one whose result is added to', load("argcountadd"),
+				"caught Could not link Thing.add with 2 arguments: the host's takes 1");
 			check('jit $jit: a const char * thrown by native code reaches the host', load("nativethrow"), "caught thrown by native code");
 		}
 		// The interpreter relies on the fault handler here, which jitted code
