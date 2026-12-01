@@ -2,6 +2,9 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed builds that share one HXCPP_COMPILE_CACHE with other defines, as a cppia host with HXCPP_DEBUGGER and one without, linking each other's libraries when they ran at the same time: a cached group linked as a library, as the runtime, hxcpp-cppia and hxcpp_sqlite are, went to one file for each toolchain and project, so a build could link the other's, and fail on its debugger symbols or crash, link one half written, or fail to open it (LNK1104). One after the other, each build linked it again. The library's name now comes from its objects and how it is linked, and it is linked under a name of the build's own and then moved into place, so each build links its own and builds with the same objects share one. Libraries under the old names are no longer used, and trimming the cache removes them in time. Stock hxcpp names the library the same way
+* Fixed builds that share one HXCPP_COMPILE_CACHE with the same defines, as two projects built at once, failing when they ran at the same time from a cache without their objects: each compiler wrote a cached object or precompiled header in place, so one build failed to write it while another did, as hxcpp.h's did with "Could not create PCH" (C1083), or compiled or linked with one half written, or one another build deleted after its own write failed. Two builds making the cache's own directories at once also failed with "Could not create compiler cache directory". Each object and precompiled header is now made under a name of the build's own and moved into place whole, the header with its object in one directory, and when two builds make the same one, the first in place is kept. Stock hxcpp writes them in place too
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 
