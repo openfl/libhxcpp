@@ -1,0 +1,7 @@
+Null<bool>(): cleared
+Null<bool>(null): cleared
+Null<bool>(null Dynamic): cleared
+Null<bool>(null Variant): cleared
+Null<int>(null): cleared
+Null<double>(null): cleared
+default true: true
