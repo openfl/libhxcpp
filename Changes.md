@@ -2,6 +2,8 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed the process ending with std::terminate where the platform cannot detach a thread, as on Switch with devkitA64, whose pthread_detach returns ENOSYS: std::thread::detach threw and the std::thread, still joinable, was destroyed, at the first Thread.create or when the collector, the file closer, the process reaper, the profiler or telemetry started a thread. The thread is kept and runs to its end as it would detached, and the runtime says once on stderr that finished threads will not be reclaimed, which only the platform can do (libhxcpp #502)
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 
