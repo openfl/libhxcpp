@@ -363,7 +363,7 @@ namespace cpp
 
       switch(type)
       {
-         case typeDouble: return (int)valDouble;
+         case typeDouble: return hx::DoubleToInt(valDouble);
          case typeInt64: return (int)valInt64;
          case typeBool: return valBool;
          case typeObject: return valObject ? valObject->__ToInt() : 0;
