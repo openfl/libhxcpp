@@ -11,6 +11,6 @@ class HostOps {
 	}
 
 	public static function scale(x:Float, k:Int):Float {
-		return x * k + 0.5;
+		return x * 0.5 + k;
 	}
 }

@@ -99,7 +99,7 @@ class Script {
 			out.push(v >>> 1);
 			out.push(-v >> 1);
 			out.push(-v >>> 28);
-			out.push(1 << v);
+			out.push(1 << (v & 31));
 			out.push(v << s);
 			out.push(-1024 >> s);
 			out.push(-1024 >>> s);

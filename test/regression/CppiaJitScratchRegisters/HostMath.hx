@@ -18,7 +18,7 @@ class HostMath {
 
 	public function floats(a:Float, b:Float, c:Float):Float {
 		calls++;
-		return a - b * c;
+		return a - b * 0.5 + c * 0.25;
 	}
 
 	public static function four(a:Int, b:Int, c:Int, d:Int):Int {

@@ -49,8 +49,8 @@ class Compiled {
 			e = (e * 7 + g) % 101;
 			g ^= h;
 			h += i;
-			x = x * 0.5 + m * 0.001;
-			y += f * 0.01;
+			x = x * 0.5 + m / 1024;
+			y += f / 128;
 			z -= x;
 			out.push(m);
 			out.push(t);
@@ -71,8 +71,8 @@ class Compiled {
 			c ^= four & 0xff;
 			d = (d + c) % 97;
 			e = (e * 3 + i) % 89;
-			f += five * 0.001;
-			g = g * 0.9 + f;
+			f += five / 1024;
+			g = g * 0.5 + f;
 			out.push(four);
 			out.push(five);
 		}
@@ -113,7 +113,7 @@ class Compiled {
 			x = x * 0.5 + y;
 			y -= z * 0.25;
 			z += w;
-			w = w * 0.75 + i;
+			w = w * 0.5 + i;
 		}
 		return '$a $b $c $d $e $g $h $k $x $y $z $w';
 	}
@@ -144,6 +144,6 @@ class Compiled {
 			return host.mix(a, x, b);
 		var below = recurse(host, n - 1);
 		var t = host.three(a & 7, b & 7, n & 7);
-		return below + a - b + x + t * 0.001;
+		return below + a - b + x + t / 1024;
 	}
 }

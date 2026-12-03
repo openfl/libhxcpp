@@ -74,7 +74,7 @@ class Compiled {
 		var i = 0;
 		while (i < n) {
 			sum += i * 3;
-			prod = prod * 1.001 + 0.25;
+			prod = prod * 0.5 + i;
 			acc += i / 7;
 			i++;
 		}
@@ -82,7 +82,7 @@ class Compiled {
 			sum ^= k << 2;
 		var x = 0.5;
 		while (x < 1000.0)
-			x = x * 1.7 + 1;
+			x = x * 1.5 + 1;
 		return '$sum $prod $acc $i $x';
 	}
 
@@ -259,14 +259,14 @@ class Compiled {
 			f0 += k;
 			f1 = f1 * 0.5 + f0;
 			f2 += f1 / 3;
-			f3 -= f2 * 0.1;
+			f3 -= f2 * 0.125;
 			f4 += f3;
 			f5 = f4 - f5;
-			f6 += f5 * f5 * 0.001;
+			f6 += f5 * f5 / 1024;
 			f7 += f6;
 			f8 = f7 / (f8 + 1);
 			f9 += f8;
-			f10 -= f9 * 0.01;
+			f10 -= f9 / 128;
 			f11 += f10 + k;
 		}
 		return '$i0 $i1 $i2 $i3 $i4 $i5 $i6 $i7 $i8 $i9 $f0 $f1 $f2 $f3 $f4 $f5 $f6 $f7 $f8 $f9 $f10 $f11';
@@ -370,7 +370,7 @@ class Compiled {
 		var ratio = 0.0;
 		for (i in 1...n) {
 			var f:Float = i;
-			ratio = i / 3;
+			ratio = i / 4;
 			ints += Std.int(ratio * 7);
 			total += f * ratio - ints;
 			var back:Int = Std.int(total) % 1000;
