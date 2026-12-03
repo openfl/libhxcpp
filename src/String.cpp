@@ -3458,6 +3458,34 @@ static String sStringFields[] = {
    String(null())
 };
 
+// A String in a Dynamic converts to an Int as atoi reads it: spaces, a sign
+// and decimal digits, and 0 if there are none. atoi's result for a number past
+// an Int is undefined, and the C libraries differ: MSVC's saturates, glibc's
+// and Apple's go through a 64-bit long and wrap, so "10000000000" gave
+// 2147483647 on Windows and 1410065408 elsewhere. A number past an Int
+// saturates on every platform here, as a decimal one does in Std.parseInt.
+// The spaces are those isspace has in the C locale, whatever the locale is
+static int hxStringToInt(const char *inStr)
+{
+   while (*inStr==' ' || (*inStr>='\t' && *inStr<='\r'))
+      inStr++;
+   bool negative = *inStr=='-';
+   if (*inStr=='-' || *inStr=='+')
+      inStr++;
+   // Digits past the range leave the value past it, and no larger
+   long long value = 0;
+   for(; *inStr>='0' && *inStr<='9'; inStr++)
+      if (value<=0x80000000LL)
+         value = value*10 + (*inStr-'0');
+   if (negative)
+      value = -value;
+   if (value>0x7fffffffLL)
+      return 0x7fffffff;
+   if (value< -0x80000000LL)
+      return -0x7fffffff-1;
+   return (int)value;
+}
+
 namespace hx
 {
 
@@ -3506,7 +3534,7 @@ public:
    int __ToInt() const HXCPP_OVERRIDE
    {
       if (!mValue.raw_ptr()) return 0;
-      return atoi(mValue.utf8_str());
+      return hxStringToInt(mValue.utf8_str());
    }
 
    int __Compare(const hx::Object *inRHS) const HXCPP_OVERRIDE
