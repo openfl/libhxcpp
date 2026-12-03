@@ -2,6 +2,8 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a String in a Dynamic, taken as an Int, giving different results on different platforms for a number past the Int range: "10000000000" gave 2147483647 on Windows and 1410065408 on Linux and macOS. It went through the C library's atoi, whose result there is undefined. Such a number saturates to the Int range on every platform now, as a decimal one does in Std.parseInt, in compiled code and in cppia. Numbers in the range, and text with no number, convert as before
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 
