@@ -54,9 +54,15 @@ class Compiled {
 	static function flags(results:Array<Bool>):String
 		return [for (r in results) r ? "t" : "f"].join("");
 
-	// A String converts to an Int as the C library's atoi reads it, which has no
-	// defined result for a number past an Int, so those are left out
+	// What has no defined Int is left out of the conversions to Int: a Float that
+	// is past an Int or not a number, which x86 makes -2147483648 and arm64
+	// saturates, and a String whose number is past an Int, which converts as the
+	// C library's atoi reads it
 	static function convertsToInt(x:Dynamic):Bool {
+		if (Std.isOfType(x, Float) && !haxe.Int64.isInt64(x)) {
+			var f:Float = x;
+			return f >= -2147483648.0 && f < 2147483648.0;
+		}
 		if (!Std.isOfType(x, String))
 			return true;
 		var s:String = x;
@@ -80,8 +86,11 @@ class Compiled {
 		var toInt = [];
 		var toFloat = [];
 		for (v in vals) {
-			var i:Int = v;
-			toInt.push(i);
+			if (convertsToInt(v)) {
+				var i:Int = v;
+				toInt.push('$i');
+			} else
+				toInt.push("-");
 		}
 		for (v in numbers) {
 			var f:Float = v;
@@ -91,7 +100,7 @@ class Compiled {
 		Sys.println('to Float ${toFloat.join(" ")}');
 		var bits = [];
 		for (v in vals)
-			bits.push([v & 0xff, v | 0, v ^ 5, v << 3, v >> 1, v >>> 28, ~v].join(","));
+			bits.push(convertsToInt(v) ? [v & 0xff, v | 0, v ^ 5, v << 3, v >> 1, v >>> 28, ~v].join(",") : "-");
 		Sys.println('bits ${bits.join(" ")}');
 		var floatOps = [];
 		for (v in numbers)
@@ -198,9 +207,13 @@ class Compiled {
 			if (v != null && !Std.isOfType(v, Bool)) {
 				var s:Dynamic = v + 1;
 				var r:Dynamic = v + seven;
-				var i:Int = v + big;
+				var i = "-";
+				if (convertsToInt(v + big)) {
+					var n:Int = v + big;
+					i = '$n';
+				}
 				var f = Std.isOfType(v, Float) ? num(v + seven) : "";
-				plusInt.push([boxed(s), boxed(r), Std.string(i), f].join(","));
+				plusInt.push([boxed(s), boxed(r), i, f].join(","));
 			}
 		Sys.println('Dynamic + Int ${plusInt.join(" ")}');
 
@@ -232,8 +245,8 @@ class Compiled {
 		var scale = 3;
 		var f = function(x:Int):Int return (x * scale) & 4095;
 		var g = function(x:Int):Float return x * 0.75 - 100;
-		var finite:Array<Dynamic> = [for (v in numbers) if (v != null && Math.isFinite(v)) v];
-		var h = function(x:Int):Dynamic return finite[x % finite.length];
+		var fits:Array<Dynamic> = [for (v in numbers) if (v != null && convertsToInt(v)) v];
+		var h = function(x:Int):Dynamic return fits[x % fits.length];
 		var sum = 0;
 		var count = 0;
 		var fsum = 0.0;
