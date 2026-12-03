@@ -1,6 +1,7 @@
    #include <hxcpp.h>
 #include "Cppia.h"
 #include "CppiaStream.h"
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 
@@ -9,6 +10,11 @@ namespace hx
 
 
 static int sTypeSize[] = { 0, 0, sizeof(hx::Object *), sizeof(String), sizeof(Float), sizeof(int) };
+
+#ifdef CPPIA_JIT
+// The moves of a function that captures nothing, which one not linked has too
+static const ScriptCallable::JitCaptureMove sNoCaptureMoves[] = { { -1, 0 }, { -1, 0 } };
+#endif
 
 // --- ScriptCallable ----------------------------------------------------
 
@@ -33,12 +39,17 @@ ScriptCallable::ScriptCallable(CppiaStream &stream)
    hasDefault.resize(argCount);
    initVals.resize(argCount);
    captureSize = 0;
+   callSigArgs = 0;
+   callSigFull = 0;
+   typedCallMatch = -1;
    hasDefaults = false;
    staticEntry = false;
    #ifdef CPPIA_JIT
    compiled = 0;
    ownsCompiled = false;
    lazy = false;
+   jitCaptureMoveList = sNoCaptureMoves;
+   runEntries.store(0, std::memory_order_relaxed);
    #endif
    for(int a=0;a<argCount;a++)
    {
@@ -60,6 +71,9 @@ ScriptCallable::ScriptCallable(CppiaExpr *inBody) : CppiaDynamicExpr(inBody)
    argCount = 0;
    stackSize = 0;
    captureSize = 0;
+   callSigArgs = 0;
+   callSigFull = 0;
+   typedCallMatch = -1;
    hasDefaults = false;
    body = inBody;
    data = 0;
@@ -68,6 +82,8 @@ ScriptCallable::ScriptCallable(CppiaExpr *inBody) : CppiaDynamicExpr(inBody)
    compiled = 0;
    ownsCompiled = false;
    lazy = false;
+   jitCaptureMoveList = sNoCaptureMoves;
+   runEntries.store(0, std::memory_order_relaxed);
    #endif
 }
 
@@ -96,6 +112,9 @@ ScriptCallable::ScriptCallable(CppiaModule &inModule,ScriptNamedFunction *inFunc
    argCount = 0;
    stackSize = 0;
    captureSize = 0;
+   callSigArgs = 0;
+   callSigFull = 0;
+   typedCallMatch = -1;
    hasDefaults = false;
    //body = inBody;
    data = 0;
@@ -145,6 +164,8 @@ ScriptCallable::ScriptCallable(CppiaModule &inModule,ScriptNamedFunction *inFunc
    compiled = inFunction->execute;
    ownsCompiled = false;
    lazy = false;
+   jitCaptureMoveList = sNoCaptureMoves;
+   runEntries.store(0, std::memory_order_relaxed);
    #endif
 }
 
@@ -154,7 +175,43 @@ ScriptCallable::~ScriptCallable()
    #ifdef CPPIA_JIT
    if (compiled && ownsCompiled)
       CppiaCompiler::freeCompiled(compiled);
+   RunEntry *entry = runEntries.load(std::memory_order_relaxed);
+   while(entry)
+   {
+      RunEntry *next = entry->next;
+      if (entry->entry)
+         CppiaCompiler::freeCompiled((CppiaFunc)entry->entry);
+      delete entry;
+      entry = next;
+   }
    #endif
+}
+
+// Call signatures are interned once for every module, which may link on any thread
+int internCallSignature(const std::string &inSignature)
+{
+   static std::mutex &lock = *new std::mutex();
+   static std::map<std::string,int> &ids = *new std::map<std::string,int>();
+   std::lock_guard<std::mutex> hold(lock);
+   std::map<std::string,int>::iterator it = ids.find(inSignature);
+   if (it!=ids.end())
+      return it->second;
+   int id = (int)ids.size() + 1;
+   ids[inSignature] = id;
+   return id;
+}
+
+// A Bool comes back as an Int, which a call wanting an Int takes as it is
+char callReturnCode(ExprType inType)
+{
+   switch(inType)
+   {
+      case etInt: return 'i';
+      case etFloat: return 'f';
+      case etString: return 's';
+      case etObject: return 'o';
+      default: return 'v';
+   }
 }
 
 CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
@@ -163,6 +220,8 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
    StackLayout layout(oldLayout);
    inModule.layout = &layout;
    data = &inModule;
+   // A local function belongs to no class, so the JIT finds it here
+   inModule.functions.push_back(this);
 
    // A module's main, which names no type, uses the first, which a malformed
    //  module may not have
@@ -186,6 +245,62 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
 
    captureVars.swap(layout.captureVars);
    captureSize = layout.captureSize;
+   captureCopies.clear();
+   for(int i=0;i<captureVars.size();i++)
+   {
+      CppiaStackVar *var = captureVars[i];
+      CaptureCopy copy = { var->stackPos, var->capturePos, var->fromStackPos, sTypeSize[var->expressionType] };
+      captureCopies.push_back(copy);
+   }
+
+   #ifdef CPPIA_JIT
+   // Every size is a whole number of 4 bytes, so a capture's words, and on 64
+   //  bits the 4 bytes some have past them, move all of it
+   jitCaptureMoves.clear();
+   for(int part=0;part<2;part++)
+   {
+      for(int i=0;i<captureCopies.size();i++)
+      {
+         const CaptureCopy &copy = captureCopies[i];
+         int words = copy.size - copy.size % (int)sizeof(void *);
+         int from = part==0 ? 0 : words;
+         int to = part==0 ? words : copy.size;
+         int step = part==0 ? (int)sizeof(void *) : (int)sizeof(int);
+         for(int at=from; at<to; at+=step)
+         {
+            JitCaptureMove move = { copy.stackPos + at, copy.capturePos + at };
+            jitCaptureMoves.push_back(move);
+         }
+      }
+      JitCaptureMove end = { -1, 0 };
+      jitCaptureMoves.push_back(end);
+   }
+   jitCaptureMoveList = jitCaptureMoves.data();
+
+   // The debugger reads and writes every local in the frame
+   jitLocals.clear();
+   #if !defined(HXCPP_DEBUGGER) && !defined(HXCPP_STACK_SCRIPTABLE)
+   for(std::map<int,CppiaStackVar *>::iterator i=layout.varMap.begin();i!=layout.varMap.end();++i)
+   {
+      CppiaStackVar *var = i->second;
+      // findVar leaves an empty entry for each variable it looked for outside
+      if (!var || var->capture || var->closureCaptured)
+         continue;
+      if (!args.empty() && var>=&args[0] && var<=&args.back())
+         continue;
+      bool isInt = var->expressionType==etInt && var->storeType==fsInt;
+      bool isFloat = var->expressionType==etFloat && var->storeType==fsFloat;
+      #ifdef HXCPP_ALIGN_FLOAT
+      isFloat = false;
+      #endif
+      if (isInt || isFloat)
+      {
+         JitLocal local = { var->stackPos, var->expressionType };
+         jitLocals.push_back(local);
+      }
+   }
+   #endif
+   #endif
 
    #ifdef HXCPP_STACK_SCRIPTABLE
    std::swap(varMap,layout.varMap);
@@ -194,6 +309,41 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
 
    stackSize = layout.size;
    inModule.layout = oldLayout;
+
+   // A call passes an object as it is only where no array conversion is wanted
+   std::string signature = "(";
+   for(int a=0;a<args.size();a++)
+      switch(args[a].argType)
+      {
+         case etInt: signature += 'i'; break;
+         case etFloat: signature += 'f'; break;
+         case etString: signature += 's'; break;
+         default: signature += args[a].type && args[a].type->arrayType!=arrNotArray ? 'a' : 'o';
+      }
+   signature += ")";
+   callSigArgs = internCallSignature(signature);
+   callSigFull = internCallSignature(signature + callReturnCode(returnType));
+
+   // An array argument takes an object converted, which a typed call does not give
+   typedCallMatch = -1;
+   if (args.size()<=hx::typedCallMaxArgs)
+   {
+      typedCallMatch = (int)args.size();
+      for(int a=0;a<args.size();a++)
+      {
+         int kind = 7;
+         switch(args[a].argType)
+         {
+            case etInt: kind = hx::typedCallInt; break;
+            case etFloat: kind = hx::typedCallFloat; break;
+            case etString: kind = hx::typedCallString; break;
+            default:
+               if (!args[a].type || args[a].type->arrayType==arrNotArray)
+                  kind = hx::typedCallObject;
+         }
+         typedCallMatch |= kind << (4 + 3*a);
+      }
+   }
 
    position.className = className;
    position.functionName = functionName;
@@ -411,16 +561,34 @@ static void SLJIT_FUNC zeroLocals(unsigned char *inLocals, void *inSize)
 }
 
 // The interpreter zeroes a frame's locals; jitted code writes each before
-// reading it, but the debugger can read any of them at any time
+// reading it, but the debugger can read any of them at any time. A closure's
+// captured variables are copied into its frame before its code runs, so only
+// the locals around them are cleared
 void ScriptCallable::genZeroLocals(CppiaCompiler *compiler)
 {
    int argEnd = sizeof(void *);
    for(int i=0;i<args.size();i++)
       argEnd += sTypeSize[args[i].argType];
-   if (stackSize > argEnd)
+
+   std::vector< std::pair<int,int> > captured;
+   for(int i=0;i<captureVars.size();i++)
    {
-      compiler->add(sJitArg1.as(jtPointer), sJitFrame.as(jtPointer), argEnd );
-      compiler->callNative( (void *)zeroLocals, sJitArg1.as(jtPointer), JitVal((void *)(size_t)(stackSize - argEnd)) );
+      CppiaStackVar *var = captureVars[i];
+      captured.push_back( std::make_pair(var->stackPos, var->stackPos + sTypeSize[var->expressionType]) );
+   }
+   std::sort(captured.begin(), captured.end());
+
+   int from = argEnd;
+   for(int i=0;i<=(int)captured.size();i++)
+   {
+      int to = i<(int)captured.size() ? captured[i].first : stackSize;
+      if (to > from)
+      {
+         compiler->add(sJitArg1.as(jtPointer), sJitFrame.as(jtPointer), from );
+         compiler->callNative( (void *)zeroLocals, sJitArg1.as(jtPointer), JitVal((void *)(size_t)(to - from)) );
+      }
+      if (i<(int)captured.size() && captured[i].second > from)
+         from = captured[i].second;
    }
 }
 #endif
@@ -752,52 +920,57 @@ void ScriptCallable::genPushFrame(CppiaCompiler *compiler, int frameLocal)
 #endif
 
 
+// One pass over the function: a measure, the first of which also counts the
+//  uses of each local, or with inMeasure false after beginGeneration, the code
+void ScriptCallable::genPass(CppiaCompiler *compiler, bool inMeasure)
+{
+   #ifdef HXCPP_STACK_TRACE
+   int frameLocal = compiler->allocTempSize(sizeof(StackFrame));
+   #endif
+   #ifdef HXCPP_DEBUGGER
+   genZeroLocals(compiler);
+   #endif
+   genDefaults(compiler);
+   genModuleAnchor(compiler);
+
+   #ifdef HXCPP_STACK_TRACE
+   genPushFrame(compiler, frameLocal);
+   if (inMeasure)
+   {
+      compiler->setOnReturn( onReturn, frameLocal );
+      #ifdef HXCPP_STACK_LINE
+      compiler->setLineOffset( frameLocal + offsetof(StackFrame,lineNumber) );
+      #endif
+   }
+   #endif
+
+   body->genCode(compiler);
+
+   #ifdef HXCPP_STACK_TRACE
+   if (inMeasure)
+      compiler->freeTempSize(sizeof(StackFrame));
+   #endif
+}
+
 void ScriptCallable::compile()
 {
    if (!compiled && body)
    {
       CppiaCompiler *compiler = CppiaCompiler::create(stackSize);
+      for(size_t i=0;i<jitLocals.size();i++)
+         compiler->declareLocal(jitLocals[i].stackPos, getJitType(jitLocals[i].type));
 
-      // First pass calculates size...
-      #ifdef HXCPP_STACK_TRACE
-      int frameLocal = compiler->allocTempSize(sizeof(StackFrame));
-      #endif
-      #ifdef HXCPP_DEBUGGER
-      genZeroLocals(compiler);
-      #endif
-      genDefaults(compiler);
-      genModuleAnchor(compiler);
+      // The first pass measures the code and counts the uses of each local.
+      //  When the most used get registers, a second pass measures the code
+      //  with them in registers
+      genPass(compiler, true);
+      if (compiler->chooseLocalRegisters())
+         genPass(compiler, true);
 
-      #ifdef HXCPP_STACK_TRACE
-      genPushFrame(compiler, frameLocal);
-      compiler->setOnReturn( onReturn, frameLocal );
-         #ifdef HXCPP_STACK_LINE
-         compiler->setLineOffset( frameLocal + offsetof(StackFrame,lineNumber) );
-         #endif
-      #endif
-
-      body->genCode(compiler);
-
-      #ifdef HXCPP_STACK_TRACE
-      compiler->freeTempSize(sizeof(StackFrame));
-      #endif
       compiler->beginGeneration();
 
-      // Second pass does the job
-      #ifdef HXCPP_STACK_TRACE
-      frameLocal = compiler->allocTempSize(sizeof(StackFrame));
-      #endif
-      #ifdef HXCPP_DEBUGGER
-      genZeroLocals(compiler);
-      #endif
-      genDefaults(compiler);
-      genModuleAnchor(compiler);
-
-      #ifdef HXCPP_STACK_TRACE
-      genPushFrame(compiler, frameLocal);
-      #endif
-
-      body->genCode(compiler);
+      // The last pass does the job
+      genPass(compiler, false);
 
       CppiaFunc code = compiler->finishGeneration();
       // Another thread can find the code through compiled as soon as it is set
@@ -834,6 +1007,37 @@ void CppiaFunction::markLazy()
 
 
 
+// A call tells a script closure from another function object by its first word,
+//  without a dynamic_cast: every CppiaClosure has the vtable in hx::gScriptClosureVTable,
+//  which is set before main, below
+
+// What the typed call from host code keeps out of line, or puts in line, so the
+//  path a callback takes stays short
+#if defined(_MSC_VER)
+  #define CPPIA_INLINE __forceinline
+  #define CPPIA_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+  #define CPPIA_INLINE inline __attribute__((always_inline))
+  #define CPPIA_NOINLINE __attribute__((noinline))
+#else
+  #define CPPIA_INLINE inline
+  #define CPPIA_NOINLINE
+#endif
+
+// One captured variable, of a size sTypeSize gives. Captures and frame slots can
+//  sit at any multiple of 4, so it copies bytes, but by a size the compiler knows
+//  where it can, which takes a move or two instead of a call
+static inline void copyCaptured(unsigned char *outTo, const unsigned char *inFrom, int inSize)
+{
+   switch(inSize)
+   {
+      case 4: memcpy(outTo, inFrom, 4); return;
+      case 8: memcpy(outTo, inFrom, 8); return;
+      case 16: memcpy(outTo, inFrom, 16); return;
+      default: memcpy(outTo, inFrom, inSize);
+   }
+}
+
 class CppiaClosure : public hx::Object
 {
 public:
@@ -851,12 +1055,11 @@ public:
 
       *(hx::Object **)base = ctx->getThis(false);
 
-      for(int i=0;i<function->captureVars.size();i++)
-      {
-         CppiaStackVar *var = function->captureVars[i];
-         int size = sTypeSize[var->expressionType];
-         memcpy( base+var->capturePos, ctx->frame + var->fromStackPos, size );
-      }
+      const unsigned char *frame = ctx->frame;
+      const ScriptCallable::CaptureCopy *copy = function->captureCopies.data();
+      const ScriptCallable::CaptureCopy *end = copy + function->captureCopies.size();
+      for(; copy<end; copy++)
+         copyCaptured(base + copy->capturePos, frame + copy->fromStackPos, copy->size);
    }
 
    hx::Object **getThis() const
@@ -872,22 +1075,31 @@ public:
       *getThis() = inThis;
    }
 
+   // Only for reading the vtable from: it has no function, nor room for this
+   CppiaClosure() : function(0) { }
 
-   Dynamic doRun(CppiaCtx *ctx, int inHaveArgs)
+
+   // Writes this and the captured variables into the frame at inFrame
+   CPPIA_INLINE void enterFrame(unsigned char *inFrame)
+   {
+      const unsigned char *base = ((unsigned char *)this) + sizeof(CppiaClosure);
+      CppiaCtx::setSlot(inFrame, *(hx::Object * const *)base);
+
+      const ScriptCallable::CaptureCopy *copy = function->captureCopies.data();
+      const ScriptCallable::CaptureCopy *end = copy + function->captureCopies.size();
+      for(; copy<end; copy++)
+         copyCaptured(inFrame + copy->stackPos, base + copy->capturePos, copy->size);
+   }
+
+   // Runs the function in the frame at ctx->frame, which holds a slot for this and
+   //  the first inHaveArgs arguments, with ctx->pointer past them, and leaves its result
+   //  at ctx->frame. An exception from compiled code is thrown, or with !inThrow left in
+   //  ctx->exception
+   void runInFrame(CppiaCtx *ctx, int inHaveArgs, bool inThrow)
    {
       function->addExtraDefaults(ctx,inHaveArgs);
       function->addStackVarsSpace(ctx);
-
-      unsigned char *base = ((unsigned char *)this) + sizeof(CppiaClosure);
-      // this pointer...
-      CppiaCtx::setSlot(ctx->frame, *(hx::Object **)base);
-
-      for(int i=0;i<function->captureVars.size();i++)
-      {
-         CppiaStackVar *var = function->captureVars[i];
-         int size = sTypeSize[var->expressionType];
-         memcpy( ctx->frame+var->stackPos, base + var->capturePos, size);
-      }
+      enterFrame(ctx->frame);
 
       #ifdef CPPIA_JIT
       CppiaFunc code = function->getCompiled();
@@ -902,53 +1114,44 @@ public:
          AutoFrame frame(ctx);
          code(ctx);
          }
-         if (ctx->exception)
+         if (ctx->exception && inThrow)
          {
             Dynamic caught = fromPendingException(ctx->exception);
             ctx->exception = nullptr;
             HX_STACK_DO_THROW(caught);
          }
-
-         {
-            switch(function->returnType)
-            {
-               case etFloat:
-                  return ctx->getFloat();
-               case etInt:
-                  if (function->isBoolReturn)
-                     return (bool)ctx->getInt();
-                  return ctx->getInt();
-               case etString:
-                  return ctx->getString();
-               case etObject:
-                  return ctx->getObject();
-               default: ;
-            }
-         }
-         return null();
+         return;
       }
-      //printf("Not compiled %d!\n", function->captureVars.size());
       #endif
 
       function->runFunctionClosure(ctx);
       ctx->breakContReturn = 0;
+   }
 
-      switch(function->returnType)
+   // The result runInFrame left, boxed
+   static CPPIA_INLINE hx::Object *boxResult(CppiaCtx *ctx, ScriptCallable *inFunction)
+   {
+      switch(inFunction->returnType)
       {
          case etFloat:
-            return ctx->getFloat( );
+            return Dynamic(ctx->getFloat()).mPtr;
          case etInt:
-            if (function->isBoolReturn)
-               return (bool)ctx->getInt( );
-            return ctx->getInt( );
+            if (inFunction->isBoolReturn)
+               return Dynamic((bool)ctx->getInt()).mPtr;
+            return Dynamic(ctx->getInt()).mPtr;
          case etString:
-            return ctx->getString( );
+            return Dynamic(ctx->getString()).mPtr;
          case etObject:
-            return ctx->getObject( );
-         default: break;
+            return ctx->getObjectPtr();
+         default: ;
       }
+      return 0;
+   }
 
-      return null();
+   Dynamic doRun(CppiaCtx *ctx, int inHaveArgs)
+   {
+      runInFrame(ctx, inHaveArgs, true);
+      return boxResult(ctx, function);
    }
 
    void pushArgDynamic(CppiaCtx *ctx, int a, Dynamic inValue)
@@ -989,6 +1192,272 @@ public:
    }
 
 
+
+   // An argument of a typed call that the function does not take as its own type:
+   //  an Int, Float or Bool goes in as it is where the function takes it as that, as
+   //  does a String the function takes as a String, and anything else goes in as
+   //  pushArgDynamic has the Dynamic that __run would have been given, so the frame
+   //  holds the same values
+   void pushTypedArg(CppiaCtx *ctx, int a, int inKind, const hx::TypedCallArg &inArg)
+   {
+      if (a>=function->args.size())
+         return;
+
+      ExprType type = function->args[a].argType;
+      switch(inKind)
+      {
+         case hx::typedCallInt:
+            if (type==etInt)
+               ctx->pushInt(inArg.intValue);
+            else if (type==etFloat)
+               ctx->pushFloat(inArg.intValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(inArg.intValue));
+            return;
+         case hx::typedCallBool:
+            if (type==etInt)
+               ctx->pushInt(inArg.boolValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(inArg.boolValue));
+            return;
+         case hx::typedCallFloat:
+            if (type==etFloat)
+               ctx->pushFloat(inArg.floatValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(inArg.floatValue));
+            return;
+         case hx::typedCallString:
+            if (type==etString)
+               ctx->pushString(*inArg.stringValue);
+            else
+               pushArgDynamic(ctx,a,Dynamic(*inArg.stringValue));
+            return;
+         default:
+            pushArgDynamic(ctx,a,Dynamic(inArg.objectValue));
+      }
+   }
+
+   // The result of a typed call, which wants inKind: as the function left it where
+   //  that is the kind wanted, and otherwise boxed as __run returns it and converted
+   //  as hx::callFunction converts that
+   CPPIA_INLINE void writeTypedResult(CppiaCtx *ctx, int inKind, void *outResult)
+   {
+      ExprType type = function->returnType;
+      switch(inKind)
+      {
+         case hx::typedCallVoid:
+            return;
+         case hx::typedCallInt:
+            // A Bool is boxed as one, which gives 1 for any value but 0
+            if (type==etInt)
+               *(int *)outResult = function->isBoolReturn ? (ctx->getInt()!=0) : ctx->getInt();
+            else
+               *(int *)outResult = hx::TypedCallResultOf<int>::convert(boxResult(ctx,function));
+            return;
+         case hx::typedCallBool:
+            if (type==etInt)
+               *(bool *)outResult = ctx->getInt()!=0;
+            else
+               *(bool *)outResult = hx::TypedCallResultOf<bool>::convert(boxResult(ctx,function));
+            return;
+         case hx::typedCallFloat:
+            if (type==etFloat)
+               *(double *)outResult = ctx->getFloat();
+            else
+               *(double *)outResult = hx::TypedCallResultOf<double>::convert(boxResult(ctx,function));
+            return;
+         case hx::typedCallString:
+            if (type==etString)
+               *(String *)outResult = ctx->getString();
+            else
+               *(String *)outResult = hx::TypedCallResultOf<String>::convert(boxResult(ctx,function));
+            return;
+         default:
+            *(hx::Object **)outResult = boxResult(ctx,function);
+      }
+   }
+
+   // A call from host code through hx::callFunction (hx/TypedCall.h). When the
+   //  function takes exactly these arguments and is compiled, it runs as jitted code
+   //  calling a closure directly runs it: the arguments into a new frame as they are,
+   //  the captured variables after them, and its code called. That is all this does,
+   //  with the captures copied and the result written in line, since a host calls
+   //  back this way once for every event or element; anything else goes to
+   //  typedCallGeneral
+   static void typedCall(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      CppiaClosure *closure = (CppiaClosure *)inClosure;
+
+      #ifdef CPPIA_JIT
+      ScriptCallable *function = closure->function;
+      CppiaFunc code;
+      if (function->typedCallMatch==inMatch && (code = function->getCompiled())!=0)
+      {
+         CppiaCtx *ctx = CppiaCtx::getCurrent();
+         // The whole call in compiled code, where it has an entry: one that did
+         //  not make it, as on a stack too deep, leaves it to the general way
+         hx::ScriptClosureRunEntry entry = function->getRunEntry(inKinds);
+         if (entry)
+         {
+            int made = entry(ctx, inClosure, inArgs, outResult);
+            if (made==0)
+               return;
+            if (made==2)
+               throwPending(ctx);
+            typedCallGeneral(closure, inKinds, inArgs, outResult);
+            return;
+         }
+         unsigned char *frame = ctx->pointer;
+         if (frame + function->stackSize <= ctx->stackEnd)
+         {
+            AutoStack aut(ctx);
+            // The slot for this, which enterFrame fills
+            ctx->pointer += sizeof(hx::Object *);
+            int count = inKinds & 15;
+            for(int a=0; a<count; a++)
+            {
+               const hx::TypedCallArg &arg = inArgs[a];
+               switch( (inKinds>>(4+3*a)) & 7 )
+               {
+                  case hx::typedCallInt: ctx->pushInt(arg.intValue); break;
+                  case hx::typedCallBool: ctx->pushInt(arg.boolValue); break;
+                  case hx::typedCallFloat: ctx->pushFloat(arg.floatValue); break;
+                  case hx::typedCallString: ctx->pushString(*arg.stringValue); break;
+                  default: ctx->pushObject(arg.objectValue);
+               }
+            }
+            closure->enterFrame(frame);
+            code(ctx);
+            ctx->frame = frame;
+            if (ctx->exception)
+               throwPending(ctx);
+            closure->writeTypedResult(ctx, (inKinds>>28) & 7, outResult);
+            return;
+         }
+      }
+      #endif
+
+      typedCallGeneral(closure, inKinds, inArgs, outResult);
+   }
+
+   // Any other typed call: each argument goes in as pushTypedArg has it, and the
+   //  function runs as __run runs it
+   static CPPIA_NOINLINE void typedCallGeneral(CppiaClosure *closure, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      CppiaCtx *ctx = CppiaCtx::getCurrent();
+      AutoStack aut(ctx);
+      int count = inKinds & 15;
+      ctx->pointer += sizeof(hx::Object *);
+      for(int a=0; a<count; a++)
+         closure->pushTypedArg(ctx, a, (inKinds>>(4+3*a)) & 7, inArgs[a]);
+      closure->runInFrame(ctx, count, true);
+      closure->writeTypedResult(ctx, (inKinds>>28) & 7, outResult);
+   }
+
+   // Throws what compiled code left in ctx->exception
+   static CPPIA_NOINLINE void throwPending(CppiaCtx *ctx)
+   {
+      Dynamic caught = fromPendingException(ctx->exception);
+      ctx->exception = nullptr;
+      HX_STACK_DO_THROW(caught);
+   }
+
+   // A run of typed calls (hx::TypedCallRun): what typedCall checks for its compiled
+   //  path, checked once, compiling a function the JIT left to its first call. The
+   //  state is the context, where its pointer and frame are, and the compiled code
+   static bool runBegin(hx::Object *inClosure, int inMatch, int inKinds, void **ioState)
+   {
+      #ifdef CPPIA_JIT
+      ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+      if (function->typedCallMatch!=inMatch)
+         return false;
+      CppiaFunc code = function->getCompiled();
+      if (!code && function->lazy)
+      {
+         function->compileLazy();
+         code = function->getCompiled();
+      }
+      if (!code)
+         return false;
+      CppiaCtx *ctx = CppiaCtx::getCurrent();
+      if (ctx->pointer + function->stackSize > ctx->stackEnd)
+         return false;
+      ioState[0] = ctx;
+      ioState[1] = (void *)code;
+      ioState[2] = (void *)(size_t)(unsigned int)inKinds;
+      ioState[hx::typedCallRunEntry] = (void *)function->getRunEntry(inKinds);
+      return true;
+      #else
+      return false;
+      #endif
+   }
+
+   // One call of a run: typedCall's compiled path, with its checks made. The frame
+   //  starts where the context's pointer is now, as each call's does, and the
+   //  context is as it was again before the call returns or throws. A run with an
+   //  entry comes here when the entry did not make the call, or left an exception
+   static void runCall(void *const *inState, hx::Object *inClosure, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      #ifdef CPPIA_JIT
+      CppiaClosure *closure = (CppiaClosure *)inClosure;
+      CppiaCtx *ctx = (CppiaCtx *)inState[0];
+      if (ctx->exception)
+         throwPending(ctx);
+      int kinds = (int)(size_t)inState[2];
+      unsigned char *pointer = ctx->pointer;
+      unsigned char *frame = ctx->frame;
+      if (pointer + closure->function->stackSize > ctx->stackEnd)
+      {
+         // Deeper than when the run began, as a call from inside the closure is
+         typedCall(inClosure, closure->function->typedCallMatch, kinds, inArgs, outResult);
+         return;
+      }
+      ctx->frame = pointer;
+      ctx->pointer = pointer + sizeof(hx::Object *);
+      int count = kinds & 15;
+      for(int a=0; a<count; a++)
+      {
+         const hx::TypedCallArg &arg = inArgs[a];
+         switch( (kinds>>(4+3*a)) & 7 )
+         {
+            case hx::typedCallInt: ctx->pushInt(arg.intValue); break;
+            case hx::typedCallBool: ctx->pushInt(arg.boolValue); break;
+            case hx::typedCallFloat: ctx->pushFloat(arg.floatValue); break;
+            case hx::typedCallString: ctx->pushString(*arg.stringValue); break;
+            default: ctx->pushObject(arg.objectValue);
+         }
+      }
+      closure->enterFrame(pointer);
+      ((CppiaFunc)inState[1])(ctx);
+      ctx->frame = pointer;
+      if (ctx->exception)
+      {
+         ctx->pointer = pointer;
+         ctx->frame = frame;
+         throwPending(ctx);
+      }
+      closure->writeTypedResult(ctx, (kinds>>28) & 7, outResult);
+      ctx->pointer = pointer;
+      ctx->frame = frame;
+      #endif
+   }
+
+   // For hx::scriptClosureResultKind: what the function returns, when it takes
+   //  exactly the arguments of inMatch
+   static int typedResult(hx::Object *inClosure, int inMatch)
+   {
+      ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+      if (function->typedCallMatch!=inMatch)
+         return -1;
+      switch(function->returnType)
+      {
+         case etInt: return function->isBoolReturn ? hx::typedCallBool : hx::typedCallInt;
+         case etFloat: return hx::typedCallFloat;
+         case etString: return hx::typedCallString;
+         case etObject: return hx::typedCallObject;
+         default: return hx::typedCallVoid;
+      }
+   }
 
    Dynamic __Run(const Array<Dynamic> &inArgs) HXCPP_OVERRIDE
    {
@@ -1105,6 +1574,20 @@ public:
    String toString() HXCPP_OVERRIDE { return HX_CSTRING("function"); }
 };
 
+// Before main, as the inline calls in hx/TypedCall.h read these without a lock
+static struct PublishScriptClosure
+{
+   PublishScriptClosure()
+   {
+      CppiaClosure probe;
+      hx::gScriptClosureVTable = *(void **)&probe;
+      hx::gScriptClosureTypedCall = CppiaClosure::typedCall;
+      hx::gScriptClosureTypedResult = CppiaClosure::typedResult;
+      hx::gScriptClosureRunBegin = CppiaClosure::runBegin;
+      hx::gScriptClosureRunCall = CppiaClosure::runCall;
+   }
+} sPublishScriptClosure;
+
 hx::Object * CPPIA_CALL createClosure(CppiaCtx *ctx, ScriptCallable *inFunction)
 {
    return new (inFunction->captureSize) CppiaClosure(ctx,inFunction);
@@ -1128,6 +1611,241 @@ ScriptCallable *getClosureFunction(hx::Object *inObj)
       return 0;
    return closure->function;
 }
+
+ScriptCallable *scriptClosureTarget(hx::Object *inFunction)
+{
+   if (!inFunction || *(void **)inFunction!=hx::gScriptClosureVTable)
+      return 0;
+   return ((CppiaClosure *)inFunction)->function;
+}
+
+void runScriptClosure(CppiaCtx *ctx, hx::Object *inClosure, int inArgCount, bool inThrow)
+{
+   ((CppiaClosure *)inClosure)->runInFrame(ctx, inArgCount, inThrow);
+}
+
+hx::Object *boxScriptClosureResult(CppiaCtx *ctx, ScriptCallable *inFunction)
+{
+   return CppiaClosure::boxResult(ctx, inFunction);
+}
+
+#ifdef CPPIA_JIT
+// The result a function's compiled code left at inResult, boxed as __run boxes it.
+//  In line, as each jitted closure call whose result is wanted as a Dynamic boxes it
+static CPPIA_INLINE hx::Object *boxFrameResult(ScriptCallable *function, const unsigned char *inResult)
+{
+   switch(function->returnType)
+   {
+      case etObject:
+         return CppiaCtx::getSlot<hx::Object *>(inResult);
+      case etInt:
+         {
+         int value = CppiaCtx::getSlot<int>(inResult);
+         return function->isBoolReturn ? Dynamic(value!=0).mPtr : Dynamic(value).mPtr;
+         }
+      case etFloat:
+         return Dynamic(CppiaCtx::getSlot<Float>(inResult)).mPtr;
+      case etString:
+         return Dynamic(CppiaCtx::getSlot<String>(inResult)).mPtr;
+      default: ;
+   }
+   return 0;
+}
+
+// The result a closure's compiled code left at ioResult, boxed there as __run
+//  boxes it, for a call that wants an object
+static void SLJIT_FUNC boxDirectResult(hx::Object *inClosure, unsigned char *ioResult)
+{
+   ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+   if (function->returnType!=etObject)
+      CppiaCtx::setSlot(ioResult, boxFrameResult(function, ioResult));
+}
+
+// The same for a run entry, which gives the box to a typed call that wants an object
+static hx::Object *SLJIT_FUNC boxRunEntryResult(ScriptCallable *inFunction, unsigned char *inResult)
+{
+   return boxFrameResult(inFunction, inResult);
+}
+
+hx::ScriptClosureRunEntry ScriptCallable::makeRunEntry(int inKinds)
+{
+   typedef JitRunEntryPlan Plan;
+   CppiaFunc code = getCompiled();
+   if (!code)
+      return 0;
+
+   hx::EnterGCFreeZone();
+   sLazyCompileLock.lock();
+   hx::ExitGCFreeZone();
+   std::lock_guard<std::mutex> hold(sLazyCompileLock, std::adopt_lock);
+
+   int count = 0;
+   for(RunEntry *e = runEntries.load(std::memory_order_acquire); e; e=e->next, count++)
+      if (e->kinds==inKinds)
+         return e->entry;
+   if (count>=maxRunEntries)
+      return 0;
+
+   // What typedCall does, from where it pushes the arguments to how
+   //  writeTypedResult gives the result. A result it converts some other way
+   //  has no entry, and typedCall makes those calls
+   Plan plan;
+   plan.code = code;
+   plan.stackSize = stackSize;
+   int pos = (int)sizeof(hx::Object *);
+   int argCount = inKinds & 15;
+   for(int a=0; a<argCount; a++)
+   {
+      int kind = (inKinds>>(4+3*a)) & 7;
+      plan.argKinds.push_back(kind);
+      plan.argPos.push_back(pos);
+      switch(kind)
+      {
+         case hx::typedCallInt:
+         case hx::typedCallBool:
+            pos += (int)sizeof(int);
+            break;
+         case hx::typedCallFloat:
+            pos += (int)sizeof(Float);
+            break;
+         case hx::typedCallString:
+            pos += (int)sizeof(String);
+            break;
+         default:
+            pos += (int)sizeof(hx::Object *);
+      }
+   }
+   plan.argsEnd = pos;
+   plan.thisFrom = (int)sizeof(CppiaClosure);
+   for(size_t i=0; i<captureCopies.size(); i++)
+   {
+      const CaptureCopy &copy = captureCopies[i];
+      Plan::Copy move = { (int)sizeof(CppiaClosure) + copy.capturePos, copy.stackPos, copy.size };
+      plan.captures.push_back(move);
+   }
+   plan.resultSize = 0;
+   plan.boxResult = (void *)boxRunEntryResult;
+   plan.function = this;
+   bool made = true;
+   switch( (inKinds>>28) & 7 )
+   {
+      case hx::typedCallVoid:
+         plan.resultHow = Plan::resultNone;
+         break;
+      case hx::typedCallInt:
+         plan.resultHow = isBoolReturn ? Plan::resultIntOfBool : Plan::resultInt;
+         made = returnType==etInt;
+         break;
+      case hx::typedCallBool:
+         plan.resultHow = Plan::resultBoolOfInt;
+         made = returnType==etInt;
+         break;
+      case hx::typedCallFloat:
+         plan.resultHow = Plan::resultCopy;
+         plan.resultSize = (int)sizeof(Float);
+         made = returnType==etFloat;
+         break;
+      case hx::typedCallString:
+         plan.resultHow = Plan::resultCopy;
+         plan.resultSize = (int)sizeof(String);
+         made = returnType==etString;
+         break;
+      case hx::typedCallObject:
+         if (returnType==etObject)
+         {
+            plan.resultHow = Plan::resultCopy;
+            plan.resultSize = (int)sizeof(hx::Object *);
+         }
+         else
+         {
+            plan.resultHow = Plan::resultBox;
+            made = returnType==etInt || returnType==etFloat || returnType==etString;
+         }
+         break;
+      default:
+         made = false;
+   }
+
+   RunEntry *entry = new RunEntry();
+   entry->kinds = inKinds;
+   entry->entry = made ? (hx::ScriptClosureRunEntry)CppiaCompiler::genRunEntry(plan) : 0;
+   entry->next = runEntries.load(std::memory_order_relaxed);
+   runEntries.store(entry, std::memory_order_release);
+   return entry->entry;
+}
+
+void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
+                          int inSignature, bool inReturns, std::vector<JumpId> &outGeneral,
+                          bool inBoxResult)
+{
+   typedef ScriptCallable::JitCaptureMove Move;
+   JitReg closure = sJitTemp1;
+   JitReg function = sJitTemp2;
+
+   // A CppiaClosure, told by its vtable as scriptClosureTarget tells it. A call
+   //  that wants no result has the signature of the arguments alone, which only
+   //  callSigArgs can be, and any other has a return type, which only callSigFull
+   //  can have
+   compiler->move(closure.as(jtPointer), inClosure);
+   outGeneral.push_back( compiler->compare(cmpP_EQUAL, closure.as(jtPointer), (void *)0) );
+   outGeneral.push_back( compiler->compare(cmpP_NOT_EQUAL, closure.star(jtPointer), JitVal(hx::gScriptClosureVTable)) );
+   compiler->move(function.as(jtPointer), closure.star(jtPointer, offsetof(CppiaClosure,function)));
+   int signature = inReturns ? offsetof(ScriptCallable,callSigFull) : offsetof(ScriptCallable,callSigArgs);
+   outGeneral.push_back( compiler->compare(cmpI_NOT_EQUAL, function.star(jtInt, signature), JitVal(inSignature)) );
+   // One that wants an object takes any result but a Void function's, which goes
+   //  the general way, as it always has
+   if (inBoxResult)
+      outGeneral.push_back( compiler->compare(cmpI_EQUAL, function.star(jtInt, offsetof(ScriptCallable,returnType)), JitVal((int)etVoid)) );
+
+   // Not compiled yet, it compiles on the general way. Its captured variables go
+   //  past the arguments, which this frame made room for, so the whole frame must
+   //  fit before the function's own check of the stack
+   JitTemp code(compiler, jtPointer);
+   compiler->move(sJitTemp0.as(jtPointer), function.star(jtPointer, offsetof(ScriptCallable,compiled)));
+   outGeneral.push_back( compiler->compare(cmpP_EQUAL, sJitTemp0.as(jtPointer), (void *)0) );
+   compiler->move(code, sJitTemp0.as(jtPointer));
+   compiler->move(sJitTemp0.as(jtInt), function.star(jtInt, offsetof(ScriptCallable,stackSize)));
+   compiler->add(sJitTemp0.as(jtPointer), sJitTemp0.as(jtPointer), sJitCtxFrame);
+   outGeneral.push_back( compiler->compare(cmpP_GREATER, sJitTemp0.as(jtPointer),
+                            sJitCtx.star(jtPointer, offsetof(CppiaCtx,stackEnd))) );
+
+   // What enterFrame writes: this, then each capture by its moves, a word at a
+   //  time and then the 4 bytes past the words, from the closure to the frame
+   int captures = (int)sizeof(CppiaClosure);
+   compiler->move(JitFramePos(inFramePos, jtPointer), closure.star(jtPointer, captures));
+   JitReg move = sJitTemp2;
+   compiler->move(move.as(jtPointer), function.star(jtPointer, offsetof(ScriptCallable,jitCaptureMoveList)));
+   for(int part=0; part<2; part++)
+   {
+      JitType type = part==0 ? jtPointer : jtInt;
+      if (part==1)
+      {
+         // On 32 bits a word is 4 bytes, and the second part is always empty
+         if (sizeof(void *)==sizeof(int))
+            break;
+         // Past the end of the first part
+         compiler->add(move.as(jtPointer), move.as(jtPointer), JitVal((int)sizeof(Move)));
+      }
+      JumpId none = compiler->compare(cmpI_EQUAL, move.star(jtInt, offsetof(Move,stackPos)), JitVal(-1));
+      LabelId next = compiler->addLabel();
+      compiler->move(sJitTemp0.as(jtInt), move.star(jtInt, offsetof(Move,capturePos)));
+      compiler->add(sJitTemp0.as(jtPointer), sJitTemp0.as(jtPointer), inClosure);
+      compiler->move(sJitTemp1.as(jtInt), move.star(jtInt, offsetof(Move,stackPos)));
+      compiler->add(sJitTemp1.as(jtPointer), sJitTemp1.as(jtPointer), sJitFrame);
+      compiler->move(sJitTemp1.star(type, inFramePos), sJitTemp0.star(type, captures));
+      compiler->add(move.as(jtPointer), move.as(jtPointer), JitVal((int)sizeof(Move)));
+      compiler->compare(cmpI_NOT_EQUAL, move.star(jtInt, offsetof(Move,stackPos)), JitVal(-1), next);
+      compiler->comeFrom(none);
+   }
+
+   compiler->call(code, sJitCtx);
+   if (inBoxResult)
+   {
+      compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
+      compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
+   }
+}
+#endif
 
 
 

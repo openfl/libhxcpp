@@ -30,6 +30,7 @@ HaxeNativeClass::HaxeNativeClass(const std::string &inName, int inDataOffset, Sc
    factory = inFactory;
    construct = inConstruct;
    haxeSuper = 0;
+   methodEntries = 0;
 }
 
 #ifdef NATIVE_CLASS_OVERRIDES_MARKED
@@ -87,6 +88,26 @@ ScriptNamedFunction HaxeNativeClass::findFunction(const std::string &inName)
       return haxeSuper->findFunction(inName);
 
    return ScriptNamedFunction(0,0,0,0,0);
+}
+
+
+const ScriptMethodEntry *HaxeNativeClass::findMethodEntry(const std::string &inName, const char *inSignature)
+{
+   if (functions)
+      for(ScriptNamedFunction *f=functions;f->name;f++)
+         if (inName == f->name && !f->isStatic)
+         {
+            #ifdef HX_SCRIPT_METHOD_ENTRIES
+            if (inSignature && !strcmp(f->signature,inSignature))
+               for(ScriptMethodEntry *e=methodEntries;e;e=e->next)
+                  if (inName==e->name && !strcmp(e->signature,inSignature))
+                     return e;
+            #endif
+            return 0;
+         }
+   if (haxeSuper)
+      return haxeSuper->findMethodEntry(inName, inSignature);
+   return 0;
 }
 
 
@@ -283,6 +304,28 @@ HaxeNativeInterface::HaxeNativeInterface(const std::string &inName,
    functions = inFunctions;
    scriptTable = inScriptTable;
 }
+
+#ifdef HX_SCRIPT_METHOD_ENTRIES
+void ScriptableRegisterMethodEntries(String inName, ScriptMethodEntry *inEntries)
+{
+   if (!sScriptRegistered)
+      return;
+   ScriptRegisteredMap::iterator it = sScriptRegistered->find(inName.utf8_str());
+   if (it!=sScriptRegistered->end())
+      it->second->methodEntries = inEntries;
+}
+
+void ScriptEntryThrew(hx::Object *inValue)
+{
+   CppiaCtx::getCurrent()->exception = hx::toPendingException(inValue);
+}
+
+void ScriptEntryThrewText(const char *inText)
+{
+   CppiaCtx::getCurrent()->exception = Dynamic(String(inText)).mPtr;
+}
+#endif
+
 
 void ScriptableRegisterInterface( String inName,
                                   ScriptNamedFunction *inFunctions,

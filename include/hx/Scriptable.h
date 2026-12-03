@@ -2,6 +2,9 @@
 #define INCLUDED_HX_SCRIPTABLE
 
 #include <typeinfo>
+#include <type_traits>
+#include <exception>
+#include <utility>
 #include <string.h>
 #ifdef __clang__
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
@@ -130,6 +133,473 @@ enum SignatureChar
 };
 
 
+// The typed entries of a host instance method, which jitted script code calls
+//  with the object and the arguments in registers (HX_SCRIPT_METHOD_ENTRIES, below)
+struct ScriptMethodEntry
+{
+   const char *name;
+   // The method's script signature, which a call's must equal
+   const char *signature;
+   void *virtualEntry;
+   // Null for a C++ class with pure virtual methods
+   void *superEntry;
+   ScriptMethodEntry *next;
+};
+// Gives the runtime the entries of the methods of the scriptable class inName
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+void ScriptableRegisterMethodEntries(String inName, ScriptMethodEntry *inEntries);
+
+
+// A typed entry for a static function a script calls by name: one of a class
+//  the host gives no binding for, such as an abstract's implementation class.
+//  STATIC_HX_DEFINE_DYNAMIC_FUNC registers one for each static function's
+//  Dynamic wrapper as it is first asked for, and a script calling the function
+//  then reads and writes the values in its frame as a binding does. A type the
+//  frame has no slot of its own for goes through Dynamic, as the wrapper
+//  converts it
+#if defined(_MSC_VER) ? (_MSC_VER >= 1900) : (__cplusplus >= 201103L)
+
+#define HX_SCRIPT_STATIC_STUBS 1
+
+struct ScriptStubInfo;
+// Registers the entry, if it has one, for the Dynamic wrapper inThunk
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool RegisterScriptStaticStub(void *inThunk, const ScriptStubInfo &inInfo);
+// The entry registered for the static function inFunction, if it is one with an entry
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool FindScriptStaticStub(hx::Object *inFunction, StackExecute &outExecute, const char *&outSignature);
+
+// How a frame holds a value of type T
+template<typename T> struct ScriptSlot
+{
+   enum { sig = sigObject, size = sizeof(hx::Object *) };
+   static inline T get(const unsigned char *inSlot)
+   {
+      ::Dynamic value( StackContext::getSlot<hx::Object *>(inSlot) );
+      return value;
+   }
+   static inline void put(StackContext *ctx, const T &inValue)
+   {
+      ::Dynamic value = inValue;
+      ctx->returnObject(value);
+   }
+};
+template<> struct ScriptSlot<int>
+{
+   enum { sig = sigInt, size = sizeof(int) };
+   static inline int get(const unsigned char *inSlot) { return StackContext::getSlot<int>(inSlot); }
+   static inline void put(StackContext *ctx, int inValue) { ctx->returnInt(inValue); }
+};
+template<> struct ScriptSlot<bool>
+{
+   enum { sig = sigBool, size = sizeof(int) };
+   static inline bool get(const unsigned char *inSlot) { return StackContext::getSlot<int>(inSlot)!=0; }
+   static inline void put(StackContext *ctx, bool inValue) { ctx->returnInt(inValue ? 1 : 0); }
+};
+template<> struct ScriptSlot<double>
+{
+   enum { sig = sigFloat, size = sizeof(double) };
+   static inline double get(const unsigned char *inSlot) { return StackContext::getSlot<double>(inSlot); }
+   static inline void put(StackContext *ctx, double inValue) { ctx->returnFloat(inValue); }
+};
+template<> struct ScriptSlot<float>
+{
+   enum { sig = sigFloat, size = sizeof(double) };
+   static inline float get(const unsigned char *inSlot) { return (float)StackContext::getSlot<double>(inSlot); }
+   static inline void put(StackContext *ctx, float inValue) { ctx->returnFloat(inValue); }
+};
+template<> struct ScriptSlot< ::String >
+{
+   enum { sig = sigString, size = sizeof(::String) };
+   static inline ::String get(const unsigned char *inSlot) { return StackContext::getSlot< ::String >(inSlot); }
+   static inline void put(StackContext *ctx, const ::String &inValue) { ctx->returnString(inValue); }
+};
+
+// An array of the element type wanted is passed as it is. A conversion from
+//  Dynamic finds that with a dynamic_cast, which costs more than the call it is
+//  for, so an exact one is known by its vtable and anything else is converted
+//  as the wrapper converts it
+template<typename E> struct ScriptSlot< ::Array<E> >
+{
+   enum { sig = sigObject, size = sizeof(hx::Object *) };
+   static inline ::Array<E> get(const unsigned char *inSlot)
+   {
+      hx::Object *ptr = StackContext::getSlot<hx::Object *>(inSlot);
+      static void *exact = *(void **)( ::Array_obj<E>::__new(0,0).mPtr );
+      if (ptr && *(void **)ptr==exact)
+         return ::Array<E>( (::Array_obj<E> *)ptr );
+      ::Dynamic value(ptr);
+      return value;
+   }
+   static inline void put(StackContext *ctx, const ::Array<E> &inValue)
+   {
+      ::Dynamic value = inValue;
+      ctx->returnObject(value);
+   }
+};
+
+template<typename T> struct ScriptPlain { typedef typename std::remove_cv<typename std::remove_reference<T>::type>::type type; };
+
+// The type of argument K, and the offset of its slot from the first
+template<int K, typename A0, typename... A> struct ScriptArgAt
+{
+   typedef typename ScriptArgAt<K-1, A...>::type type;
+   enum { offset = ScriptSlot<typename ScriptPlain<A0>::type>::size + ScriptArgAt<K-1, A...>::offset };
+};
+template<typename A0, typename... A> struct ScriptArgAt<0, A0, A...>
+{
+   typedef typename ScriptPlain<A0>::type type;
+   enum { offset = 0 };
+};
+
+template<int... I> struct ScriptIndices { };
+template<int N, int... I> struct ScriptMakeIndices : ScriptMakeIndices<N-1, N-1, I...> { };
+template<int... I> struct ScriptMakeIndices<0, I...> { typedef ScriptIndices<I...> type; };
+
+template<typename F, F inFunction> struct ScriptStaticStub;
+
+template<typename R, typename... A, R (*inFunction)(A...)>
+struct ScriptStaticStub<R (*)(A...), inFunction>
+{
+   // The arguments start after the frame's slot for this, which a static leaves empty
+   template<int... I>
+   static inline R call(const unsigned char *inArgs, ScriptIndices<I...>)
+   {
+      return inFunction( ScriptSlot<typename ScriptArgAt<I, A...>::type>::get(inArgs + ScriptArgAt<I, A...>::offset)... );
+   }
+   static void CPPIA_CALL execute(StackContext *ctx)
+   {
+      ScriptSlot<typename ScriptPlain<R>::type>::put(ctx,
+         call(ctx->frame + sizeof(hx::Object *), typename ScriptMakeIndices<(int)sizeof...(A)>::type()) );
+   }
+   static const char *signature()
+   {
+      static const char sig[] = { (char)ScriptSlot<typename ScriptPlain<R>::type>::sig, (char)ScriptSlot<typename ScriptPlain<A>::type>::sig..., 0 };
+      return sig;
+   }
+};
+
+template<typename... A, void (*inFunction)(A...)>
+struct ScriptStaticStub<void (*)(A...), inFunction>
+{
+   template<int... I>
+   static inline void call(const unsigned char *inArgs, ScriptIndices<I...>)
+   {
+      inFunction( ScriptSlot<typename ScriptArgAt<I, A...>::type>::get(inArgs + ScriptArgAt<I, A...>::offset)... );
+   }
+   static void CPPIA_CALL execute(StackContext *ctx)
+   {
+      call(ctx->frame + sizeof(hx::Object *), typename ScriptMakeIndices<(int)sizeof...(A)>::type());
+   }
+   static const char *signature()
+   {
+      static const char sig[] = { (char)sigVoid, (char)ScriptSlot<typename ScriptPlain<A>::type>::sig..., 0 };
+      return sig;
+   }
+};
+
+struct ScriptStubInfo
+{
+   StackExecute execute;
+   const char *signature;
+};
+
+template<typename F, F inFunction>
+inline ScriptStubInfo scriptStubInfo()
+{
+   ScriptStubInfo info = { &ScriptStaticStub<F, inFunction>::execute, ScriptStaticStub<F, inFunction>::signature() };
+   return info;
+}
+
+// Each static function gets a probe, at namespace scope, whose get finds its
+//  entry. A name with overloads, as some hand-written classes have, has no one
+//  address to take, so it gets none and keeps the wrapper alone
+#define HX_SCRIPT_STATIC_STUB_PROBE(class,func) \
+struct __hx_stub_##class##func \
+{ \
+   template<typename T> static auto get(int) -> decltype(&T::func, ::hx::ScriptStubInfo()) \
+      { return ::hx::scriptStubInfo<decltype(&T::func), &T::func>(); } \
+   template<typename T> static ::hx::ScriptStubInfo get(...) \
+      { ::hx::ScriptStubInfo none = { 0, 0 }; return none; } \
+   template<typename T> static auto getEntry(int) -> decltype(&T::func, ::hx::ScriptStaticEntryInfo()) \
+      { return ::hx::ScriptStaticEntryOf<decltype(&T::func), &T::func>::get(); } \
+   template<typename T> static ::hx::ScriptStaticEntryInfo getEntry(...) \
+      { ::hx::ScriptStaticEntryInfo none = { 0, 0 }; return none; } \
+};
+
+#define HX_SCRIPT_STATIC_STUB(class,func,thunk) \
+   static bool __hx_script_stub = ::hx::RegisterScriptStaticStub( (void *)thunk, __hx_stub_##class##func::get<class>(0) ) && \
+      ::hx::RegisterScriptStaticEntry( (void *)thunk, __hx_stub_##class##func::getEntry<class>(0) ); \
+   (void)__hx_script_stub;
+
+
+// Typed entries for a host instance method, which jitted script code calls with
+//  the object and the arguments in registers. The method's script stub takes them
+//  from the script frame and writes the result back there, and is reached through
+//  a helper that catches what it throws. HX_DEFINE_DYNAMIC_FUNC makes a pair for
+//  each method that takes up to three Ints, Bools, Floats or objects and gives one
+//  of those or nothing: one calling the method virtually, as the stub does, and
+//  one calling the class's own, as the stub for a super call does, which a C++
+//  class with pure virtual methods does not get. A scriptable class gives the
+//  runtime its methods' entries as it registers. An entry leaves what the method
+//  throws in the context, as the helper does for a stub
+#define HX_SCRIPT_METHOD_ENTRIES 1
+
+// What an entry leaves in the context when the method throws inValue, or inText
+HXCPP_EXTERN_CLASS_ATTRIBUTES void ScriptEntryThrew(hx::Object *inValue);
+HXCPP_EXTERN_CLASS_ATTRIBUTES void ScriptEntryThrewText(const char *inText);
+
+#define HX_SCRIPT_ENTRY_CATCH \
+   catch(::Dynamic e) { ::hx::ScriptEntryThrew(e.mPtr); } \
+   catch(const char *e) { ::hx::ScriptEntryThrewText(e); } \
+   catch(const std::exception &e) { ::hx::ScriptEntryThrewText(e.what()); }
+
+// How an entry takes and gives a value of type T, as the stub converts one: sig
+//  is its script signature character, or 0 for a type an entry does not take
+template<typename T> struct ScriptEntryValue { enum { sig = 0 }; };
+template<> struct ScriptEntryValue<void> { enum { sig = sigVoid }; typedef void Raw; };
+template<> struct ScriptEntryValue<int>
+{
+   enum { sig = sigInt };
+   typedef int Raw;
+   static inline int take(int inValue) { return inValue; }
+   static inline int give(int inValue) { return inValue; }
+};
+template<> struct ScriptEntryValue<bool>
+{
+   enum { sig = sigBool };
+   typedef int Raw;
+   static inline bool take(int inValue) { return inValue!=0; }
+   static inline int give(bool inValue) { return inValue ? 1 : 0; }
+};
+template<> struct ScriptEntryValue<double>
+{
+   enum { sig = sigFloat };
+   typedef double Raw;
+   static inline double take(double inValue) { return inValue; }
+   static inline double give(double inValue) { return inValue; }
+};
+template<> struct ScriptEntryValue<float>
+{
+   enum { sig = sigFloat };
+   typedef double Raw;
+   static inline float take(double inValue) { return (float)inValue; }
+   static inline double give(float inValue) { return inValue; }
+};
+template<> struct ScriptEntryValue< ::Dynamic >
+{
+   enum { sig = sigObject };
+   typedef hx::Object *Raw;
+   static inline ::Dynamic take(hx::Object *inValue) { return ::Dynamic(inValue); }
+   static inline hx::Object *give(const ::Dynamic &inValue) { return inValue.mPtr; }
+};
+template<typename T> struct ScriptEntryValue< ::hx::ObjectPtr<T> >
+{
+   enum { sig = sigObject };
+   typedef hx::Object *Raw;
+   static inline ::hx::ObjectPtr<T> take(hx::Object *inValue) { ::hx::ObjectPtr<T> result = ::Dynamic(inValue); return result; }
+   static inline hx::Object *give(const ::hx::ObjectPtr<T> &inValue) { return ::Dynamic(inValue).mPtr; }
+};
+template<typename E> struct ScriptEntryValue< ::Array<E> >
+{
+   enum { sig = sigObject };
+   typedef hx::Object *Raw;
+   static inline ::Array<E> take(hx::Object *inValue)
+   {
+      static void *exact = *(void **)( ::Array_obj<E>::__new(0,0).mPtr );
+      if (inValue && *(void **)inValue==exact)
+         return ::Array<E>( (::Array_obj<E> *)inValue );
+      ::Dynamic value(inValue);
+      return value;
+   }
+   static inline hx::Object *give(const ::Array<E> &inValue) { return ::Dynamic(inValue).mPtr; }
+};
+
+// The entries made for class C's methods, which HX_SCRIPTABLE_REGISTER_CLASS gives
+//  the runtime
+template<typename C> struct ScriptMethodEntries
+{
+   static ScriptMethodEntry *&head() { static ScriptMethodEntry *first = 0; return first; }
+};
+
+template<typename C> struct ScriptMethodEntryAdd
+{
+   ScriptMethodEntry entry;
+   ScriptMethodEntryAdd(const ScriptMethodEntry &inEntry) : entry(inEntry)
+   {
+      if (entry.signature)
+      {
+         entry.next = ScriptMethodEntries<C>::head();
+         ScriptMethodEntries<C>::head() = &entry;
+      }
+   }
+};
+
+template<typename... T> struct ScriptEntryKinds { enum { ok = 1 }; };
+template<typename T0, typename... T> struct ScriptEntryKinds<T0, T...>
+{
+   enum { ok = ((int)ScriptEntryValue<typename ScriptPlain<T0>::type>::sig!=0) && (int)ScriptEntryKinds<T...>::ok };
+};
+
+// The entries for CALLER's method, whose type is F, on objects of class T.
+//  CALLER::call<false> calls it virtually and CALLER::call<true> calls T's own
+template<typename CALLER, typename T, typename R, typename... A>
+struct ScriptMethodEntryCall
+{
+   typedef ScriptEntryValue<typename ScriptPlain<R>::type> Result;
+   template<bool SUPER>
+   static typename Result::Raw CPPIA_CALL entry(hx::Object *inThis, typename ScriptEntryValue<typename ScriptPlain<A>::type>::Raw... inArgs)
+   {
+      try
+      {
+         #ifdef HXCPP_CHECK_POINTER
+         if (!inThis)
+            NullReference("This", false);
+         #endif
+         return Result::give( CALLER::template call<SUPER>( static_cast<T *>(inThis), ScriptEntryValue<typename ScriptPlain<A>::type>::take(inArgs)... ) );
+      }
+      HX_SCRIPT_ENTRY_CATCH
+      return typename Result::Raw();
+   }
+};
+template<typename CALLER, typename T, typename... A>
+struct ScriptMethodEntryCall<CALLER, T, void, A...>
+{
+   template<bool SUPER>
+   static void CPPIA_CALL entry(hx::Object *inThis, typename ScriptEntryValue<typename ScriptPlain<A>::type>::Raw... inArgs)
+   {
+      try
+      {
+         #ifdef HXCPP_CHECK_POINTER
+         if (!inThis)
+            NullReference("This", false);
+         #endif
+         CALLER::template call<SUPER>( static_cast<T *>(inThis), ScriptEntryValue<typename ScriptPlain<A>::type>::take(inArgs)... );
+      }
+      HX_SCRIPT_ENTRY_CATCH
+   }
+};
+
+template<bool OK, bool ABSTRACT, typename CALLER, typename T, typename R, typename... A>
+struct ScriptMethodEntryMake
+{
+   static ScriptMethodEntry get(const char *) { ScriptMethodEntry none = { 0, 0, 0, 0, 0 }; return none; }
+};
+template<bool ABSTRACT, typename CALLER, typename T, typename R, typename... A>
+struct ScriptMethodEntryMake<true, ABSTRACT, CALLER, T, R, A...>
+{
+   static ScriptMethodEntry get(const char *inName)
+   {
+      static const char sig[] = { (char)ScriptEntryValue<typename ScriptPlain<R>::type>::sig, (char)ScriptEntryValue<typename ScriptPlain<A>::type>::sig..., 0 };
+      typedef ScriptMethodEntryCall<CALLER, T, typename ScriptPlain<R>::type, A...> Call;
+      ScriptMethodEntry entry = { inName, sig, (void *)&Call::template entry<false>, superEntry(std::integral_constant<bool,ABSTRACT>()), 0 };
+      return entry;
+   }
+   static void *superEntry(std::true_type) { return 0; }
+   static void *superEntry(std::false_type)
+   {
+      typedef ScriptMethodEntryCall<CALLER, T, typename ScriptPlain<R>::type, A...> Call;
+      return (void *)&Call::template entry<true>;
+   }
+};
+
+template<typename CALLER, typename T, typename F> struct ScriptMethodEntryOf
+{
+   static ScriptMethodEntry get(const char *) { ScriptMethodEntry none = { 0, 0, 0, 0, 0 }; return none; }
+};
+template<typename CALLER, typename T, typename X, typename R, typename... A>
+struct ScriptMethodEntryOf<CALLER, T, R (X::*)(A...)>
+   : ScriptMethodEntryMake< (sizeof...(A)<=3) && (int)ScriptEntryKinds<R, A...>::ok, std::is_abstract<T>::value, CALLER, T, R, A...>
+{
+};
+
+// A typed entry for a static function, which jitted script code calls with the
+//  arguments in registers, for one that takes up to four Ints, Bools, Floats or
+//  objects and gives one of those or nothing. The function's Dynamic wrapper
+//  registers it with the stub, as it is first asked for
+struct ScriptStaticEntryInfo
+{
+   void *entry;
+   const char *signature;
+};
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool RegisterScriptStaticEntry(void *inThunk, const ScriptStaticEntryInfo &inInfo);
+// The entry registered for the static function inFunction, if it has one
+HXCPP_EXTERN_CLASS_ATTRIBUTES
+bool FindScriptStaticEntry(hx::Object *inFunction, void *&outEntry, const char *&outSignature);
+
+template<typename F, F inFunction> struct ScriptStaticEntryCall;
+template<typename R, typename... A, R (*inFunction)(A...)>
+struct ScriptStaticEntryCall<R (*)(A...), inFunction>
+{
+   typedef ScriptEntryValue<typename ScriptPlain<R>::type> Result;
+   static typename Result::Raw CPPIA_CALL entry(typename ScriptEntryValue<typename ScriptPlain<A>::type>::Raw... inArgs)
+   {
+      try
+      {
+         return Result::give( inFunction( ScriptEntryValue<typename ScriptPlain<A>::type>::take(inArgs)... ) );
+      }
+      HX_SCRIPT_ENTRY_CATCH
+      return typename Result::Raw();
+   }
+};
+template<typename... A, void (*inFunction)(A...)>
+struct ScriptStaticEntryCall<void (*)(A...), inFunction>
+{
+   static void CPPIA_CALL entry(typename ScriptEntryValue<typename ScriptPlain<A>::type>::Raw... inArgs)
+   {
+      try
+      {
+         inFunction( ScriptEntryValue<typename ScriptPlain<A>::type>::take(inArgs)... );
+      }
+      HX_SCRIPT_ENTRY_CATCH
+   }
+};
+
+template<bool OK, typename F, F inFunction, typename R, typename... A> struct ScriptStaticEntryMake
+{
+   static ScriptStaticEntryInfo get() { ScriptStaticEntryInfo none = { 0, 0 }; return none; }
+};
+template<typename F, F inFunction, typename R, typename... A> struct ScriptStaticEntryMake<true, F, inFunction, R, A...>
+{
+   static ScriptStaticEntryInfo get()
+   {
+      static const char sig[] = { (char)ScriptEntryValue<typename ScriptPlain<R>::type>::sig, (char)ScriptEntryValue<typename ScriptPlain<A>::type>::sig..., 0 };
+      ScriptStaticEntryInfo info = { (void *)&ScriptStaticEntryCall<F, inFunction>::entry, sig };
+      return info;
+   }
+};
+
+template<typename F, F inFunction> struct ScriptStaticEntryOf
+{
+   static ScriptStaticEntryInfo get() { ScriptStaticEntryInfo none = { 0, 0 }; return none; }
+};
+template<typename R, typename... A, R (*inFunction)(A...)>
+struct ScriptStaticEntryOf<R (*)(A...), inFunction>
+   : ScriptStaticEntryMake< (sizeof...(A)<=4) && (int)ScriptEntryKinds<R, A...>::ok, R (*)(A...), inFunction, R, A...>
+{
+};
+
+// Each instance method's Dynamic wrapper makes its entries here, at namespace
+//  scope. A name with overloads, as some hand-written classes have, has no one
+//  address to take, so it gets none and keeps its stub
+#define HX_SCRIPT_METHOD_ENTRY(class,func) \
+namespace { struct __hx_entry_##class##func \
+{ \
+   template<bool SUPER, typename... A> static auto call(class *inObj, A &&... inArgs) -> typename std::enable_if<SUPER, decltype(inObj->class::func(std::forward<A>(inArgs)...))>::type \
+      { return inObj->class::func(std::forward<A>(inArgs)...); } \
+   template<bool SUPER, typename... A> static auto call(class *inObj, A &&... inArgs) -> typename std::enable_if<!SUPER, decltype(inObj->func(std::forward<A>(inArgs)...))>::type \
+      { return inObj->func(std::forward<A>(inArgs)...); } \
+   template<typename T> static auto get(int) -> decltype(&T::func, ::hx::ScriptMethodEntry()) \
+      { return ::hx::ScriptMethodEntryOf<__hx_entry_##class##func, T, decltype(&T::func)>::get(#func); } \
+   template<typename T> static ::hx::ScriptMethodEntry get(...) \
+      { ::hx::ScriptMethodEntry none = { 0, 0, 0, 0, 0 }; return none; } \
+}; } \
+static ::hx::ScriptMethodEntryAdd<class> __hx_entry_add_##class##func( __hx_entry_##class##func::get<class>(0) );
+
+#endif
+
+
 
 struct AutoStack
 {
@@ -238,8 +708,14 @@ int __scriptable_cppia_stack_size();
 #define HX_SCRIPTABLE_REGISTER_INTERFACE(name,class) \
    ::hx::ScriptableRegisterInterface( HX_CSTRING(name), __scriptableFunctions, & class##_scriptable )
 
+#ifdef HX_SCRIPT_METHOD_ENTRIES
+#define HX_SCRIPTABLE_REGISTER_CLASS(name,class) \
+   ::hx::ScriptableRegisterClass( HX_CSTRING(name), (int)offsetof(class##__scriptable,__scriptVTable) + sizeof(void *), __scriptableFunctions, class##__scriptable::__script_create, class##__scriptable::__script_construct ); \
+   ::hx::ScriptableRegisterMethodEntries( HX_CSTRING(name), ::hx::ScriptMethodEntries<class>::head() )
+#else
 #define HX_SCRIPTABLE_REGISTER_CLASS(name,class) \
    ::hx::ScriptableRegisterClass( HX_CSTRING(name), (int)offsetof(class##__scriptable,__scriptVTable) + sizeof(void *), __scriptableFunctions, class##__scriptable::__script_create, class##__scriptable::__script_construct )
+#endif
 
 
 #ifdef HXCPP_VISIT_ALLOCS

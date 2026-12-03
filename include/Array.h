@@ -1115,6 +1115,29 @@ public:
    void sort(SorterFunc inSorter);
    void sortValues(ELEM_ *ioData, int inFrom, int inTo, ELEM_ *ioBuffer, Array<Dynamic> &ioBoxed, int *ioIndex, SorterFunc inSorter);
 
+#if (HXCPP_API_LEVEL<500) && defined(HXCPP_SCRIPTABLE)
+   // A comparator that is a script closure whose function takes two values of
+   //  the element type, called with them as they are (hx/TypedCall.h). One
+   //  that returns an Int has it read as it is, which is what __ToInt gives of
+   //  its box
+   struct TypedSorter
+   {
+      bool    mIntResult;
+      // The comparisons, as runs of typed calls (hx/TypedCall.h)
+      hx::TypedCallRun<int, ELEM_, ELEM_> mInts;
+      hx::TypedCallRun< ::Dynamic, ELEM_, ELEM_> mDynamics;
+
+      TypedSorter(const Dynamic &inFunc, bool inIntResult) : mIntResult(inIntResult), mInts(inFunc), mDynamics(inFunc) { }
+      bool operator()(const ELEM_ &inA, const ELEM_ &inB)
+      {
+         if (mIntResult)
+            return mInts(inA, inB) < 0;
+         return mDynamics(inA, inB)->__ToInt() < 0;
+      }
+   };
+   void sortTypedValues(ELEM_ *ioData, int inFrom, int inTo, ELEM_ *ioBuffer, TypedSorter &inLess);
+#endif
+
    Dynamic iterator() { return new hx::ArrayIterator<ELEM_,ELEM_>(this); }
    Dynamic keyValueIterator() { return new hx::ArrayKeyValueIterator<ELEM_,ELEM_>(this); }
 
@@ -1454,6 +1477,55 @@ void Array_obj<ELEM_>::sortValues(ELEM_ *ioData, int inFrom, int inTo, ELEM_ *io
 }
 
 
+#if (HXCPP_API_LEVEL<500) && defined(HXCPP_SCRIPTABLE)
+// As sortValues, with a comparator that takes the values themselves: the same
+// sort and the same merges, so the comparator is asked about the same pairs in
+// the same order and the values end in the same order, whatever it answers.
+// Only the boxes are gone, and the index that sorting through them needed
+template<typename ELEM_>
+void Array_obj<ELEM_>::sortTypedValues(ELEM_ *ioData, int inFrom, int inTo, ELEM_ *ioBuffer, TypedSorter &inLess)
+{
+   const int n = inTo-inFrom;
+   if (n<=SORT_BOX_RUN)
+   {
+      hx::StableSort(ioData+inFrom, n, inLess);
+      return;
+   }
+
+   int mid = inFrom + (n>>1);
+   sortTypedValues(ioData, inFrom, mid, ioBuffer, inLess);
+   sortTypedValues(ioData, mid, inTo, ioBuffer, inLess);
+
+   if (!inLess(ioData[mid], ioData[mid-1]))
+      return;
+
+   int leftLength = mid-inFrom;
+   for(int i=0;i<leftLength;i++)
+      ioBuffer[i] = ioData[inFrom+i];
+   int l = 0;
+   int r = mid;
+   int out = inFrom;
+   while(true)
+   {
+      if (inLess(ioData[r], ioBuffer[l]))
+      {
+         ioData[out++] = ioData[r++];
+         if (r==inTo)
+            break;
+      }
+      else
+      {
+         ioData[out++] = ioBuffer[l++];
+         if (l==leftLength)
+            break;
+      }
+   }
+   while(l<leftLength)
+      ioData[out++] = ioBuffer[l++];
+}
+#endif
+
+
 template<typename ELEM_>
 void Array_obj<ELEM_>::sort(SorterFunc inSorter)
 {
@@ -1473,6 +1545,28 @@ void Array_obj<ELEM_>::sort(SorterFunc inSorter)
       const int n = length;
       if (n<2)
          return;
+
+#if (HXCPP_API_LEVEL<500) && defined(HXCPP_SCRIPTABLE)
+      // A script comparator that takes the values as they are is called with
+      //  them, through the typed path, instead of with boxes of them
+      if ((int)hx::TypedCallArgOf<ELEM_>::kind!=(int)hx::typedCallObject)
+      {
+         int resultKind = hx::scriptClosureResultKind<ELEM_,ELEM_>(inSorter);
+         if (resultKind>=0)
+         {
+            std::unique_ptr<ELEM_[]> data(new ELEM_[n]);
+            ::memcpy(data.get(), mBase, n*sizeof(ELEM_));
+            std::unique_ptr<ELEM_[]> buffer(n>SORT_BOX_RUN ? new ELEM_[n/2] : nullptr);
+            TypedSorter sorter(inSorter, resultKind==hx::typedCallInt);
+            sortTypedValues(data.get(), 0, n, buffer.get(), sorter);
+            if (length!=n)
+               return;
+            ::memcpy(mBase, data.get(), n*sizeof(ELEM_));
+            return;
+         }
+      }
+#endif
+
       const int run = n<SORT_BOX_RUN ? n : SORT_BOX_RUN;
       std::unique_ptr<ELEM_[]> data(new ELEM_[n]);
       ::memcpy(data.get(), mBase, n*sizeof(ELEM_));

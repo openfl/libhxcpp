@@ -1,0 +1,45 @@
+-- compiled
+statics 13 -2.25 4 60 4 true true 1908464 0 static fail 1
+all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+all 8 false 3.5 true 1 1005 false 2.25 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6.5 6
+all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+all 8 false 3.5 true 1 55 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 99 6
+all 80 false 3.5 true 1 6 false 5.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+script type 8 6 4.5 3.25 123 4 4
+own 7 2.5 1.5 true true 1.5
+override type 7 55 4.5 99 4
+super type 70 6 5.5
+loop 499995000 1.3333333333333333
+throws [0,1,fail 2,fail 3]
+null host throws
+null script throws
+-- script, JIT off
+statics 13 -2.25 4 60 4 true true 1908464 0 static fail 1
+all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+all 8 false 3.5 true 1 1005 false 2.25 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6.5 6
+all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+all 8 false 3.5 true 1 55 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 99 6
+all 80 false 3.5 true 1 6 false 5.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+script type 8 6 4.5 3.25 123 4 4
+own 7 2.5 1.5 true true 1.5
+override type 7 55 4.5 99 4
+super type 70 6 5.5
+loop 499995000 1.3333333333333333
+throws [0,1,fail 2,fail 3]
+null host throws
+null script throws
+-- script, JIT on
+statics 13 -2.25 4 60 4 true true 1908464 0 static fail 1
+all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+all 8 false 3.5 true 1 1005 false 2.25 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6.5 6
+all 8 false 3.5 true 1 6 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+all 8 false 3.5 true 1 55 false 4.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 99 6
+all 80 false 3.5 true 1 6 false 5.5 3.25 2.75 123 30 3 -1 6 0 1.5 -1 4 -1 2.5 25 6 6
+script type 8 6 4.5 3.25 123 4 4
+own 7 2.5 1.5 true true 1.5
+override type 7 55 4.5 99 4
+super type 70 6 5.5
+loop 499995000 1.3333333333333333
+throws [0,1,fail 2,fail 3]
+null host throws
+null script throws

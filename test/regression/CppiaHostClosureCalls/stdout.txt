@@ -1,0 +1,158 @@
+-- compiled
+ints 10 268 272 387 1045 1047 684 1054 34
+ints negated 0 -255 -256 -70000 1 2 70000 -2147483647 -2147483648
+ints bound 0 255 511 70511 70510 70508 508 -2147483141 507
+ints static 0 510 512 140000 -2 -4 -140000 -2 0
+floats 0 3 6 -4 510 512 2e+300 -2e-300
+floats 1/f(-0.0) -Infinity, NaN true, from an Int 14
+bools false true if false
+dynamics 5 Int, 300 Int, 2 Int, 1.5 Float, -0 Int, true Bool, false Bool, s String, null null
+nullables 5 none
+strings 1:a 2:null
+defaults 37 34
+mixed 1 2.5 true s [1,2] other -1 -0 false null null null 300 4 true t 9 Int
+five 51306
+six 3655
+float32 1 1.25
+arrays 1033
+objects 53
+voids 1001
+results as types true 4.5 s2
+results Bool false Bool
+results Float 3 Int
+results whole Float 6 Int
+results String s7 String
+results Dynamic 3 Int
+results Dynamic 4.5 Float
+any Int 6 70001 3 1 2
+any Float 2.5 35000 1.35 -0 0.5
+any Bool yes yes yes no yes
+any String 5! 70000! 2.7! -0! true!
+any Dynamic 5 Int 70000 Int 2.7 Float -0 Int true Bool
+any Null<Int> 5 70000 2.7 -0 true
+throws caught boom 1
+null function caught Null Function Pointer
+twice 9
+many 400088890
+number types to Int 201 -99 -29999 60001 66
+number types to Float 2.5
+number types to Dynamic 1.25 Float, 200 Int, -100 Int, 60000 Int, -1294967296 Int, 5 Int, 65 Int
+number pairs 1 -0.5 Float 2 255 Int 3 7 Int
+strings alone a! null! b String null null
+field calls 35 2:0.5 42 3:-0 7 0:1
+typed results 21 3 true q!
+typed results of an Int 21 false 21 21 Int
+typed results of a Float 9 false -0 4 Int
+typed results of a Bool 0 1 true false Bool
+typed results of a String null! String 0
+typed results of a Dynamic 4 4.5 4.5
+void got 40
+void got 2
+typed results with 42 and 45 and 1 2.5 true s 5 -0 7 arguments
+typed results of a null function caught Null Function Pointer
+-- script, JIT off
+ints 10 268 272 387 1045 1047 684 1054 34
+ints negated 0 -255 -256 -70000 1 2 70000 -2147483647 -2147483648
+ints bound 0 255 511 70511 70510 70508 508 -2147483141 507
+ints static 0 510 512 140000 -2 -4 -140000 -2 0
+floats 0 3 6 -4 510 512 2e+300 -2e-300
+floats 1/f(-0.0) -Infinity, NaN true, from an Int 14
+bools false true if false
+dynamics 5 Int, 300 Int, 2 Int, 1.5 Float, -0 Int, true Bool, false Bool, s String, null null
+nullables 5 none
+strings 1:a 2:null
+defaults 37 34
+mixed 1 2.5 true s [1,2] other -1 -0 false null null null 300 4 true t 9 Int
+five 51306
+six 3655
+float32 1 1.25
+arrays 1033
+objects 53
+voids 1001
+results as types true 4.5 s2
+results Bool false Bool
+results Float 3 Int
+results whole Float 6 Int
+results String s7 String
+results Dynamic 3 Int
+results Dynamic 4.5 Float
+any Int 6 70001 3 1 2
+any Float 2.5 35000 1.35 -0 0.5
+any Bool yes yes yes no yes
+any String 5! 70000! 2.7! -0! true!
+any Dynamic 5 Int 70000 Int 2.7 Float -0 Int true Bool
+any Null<Int> 5 70000 2.7 -0 true
+throws caught boom 1
+null function caught Null Function Pointer
+twice 9
+many 400088890
+number types to Int 201 -99 -29999 60001 66
+number types to Float 2.5
+number types to Dynamic 1.25 Float, 200 Int, -100 Int, 60000 Int, -1294967296 Int, 5 Int, 65 Int
+number pairs 1 -0.5 Float 2 255 Int 3 7 Int
+strings alone a! null! b String null null
+field calls 35 2:0.5 42 3:-0 7 0:1
+typed results 21 3 true q!
+typed results of an Int 21 false 21 21 Int
+typed results of a Float 9 false -0 4 Int
+typed results of a Bool 0 1 true false Bool
+typed results of a String null! String 0
+typed results of a Dynamic 4 4.5 4.5
+void got 40
+void got 2
+typed results with 42 and 45 and 1 2.5 true s 5 -0 7 arguments
+typed results of a null function caught Null Function Pointer
+extra arguments 2 4
+-- script, JIT on
+ints 10 268 272 387 1045 1047 684 1054 34
+ints negated 0 -255 -256 -70000 1 2 70000 -2147483647 -2147483648
+ints bound 0 255 511 70511 70510 70508 508 -2147483141 507
+ints static 0 510 512 140000 -2 -4 -140000 -2 0
+floats 0 3 6 -4 510 512 2e+300 -2e-300
+floats 1/f(-0.0) -Infinity, NaN true, from an Int 14
+bools false true if false
+dynamics 5 Int, 300 Int, 2 Int, 1.5 Float, -0 Int, true Bool, false Bool, s String, null null
+nullables 5 none
+strings 1:a 2:null
+defaults 37 34
+mixed 1 2.5 true s [1,2] other -1 -0 false null null null 300 4 true t 9 Int
+five 51306
+six 3655
+float32 1 1.25
+arrays 1033
+objects 53
+voids 1001
+results as types true 4.5 s2
+results Bool false Bool
+results Float 3 Int
+results whole Float 6 Int
+results String s7 String
+results Dynamic 3 Int
+results Dynamic 4.5 Float
+any Int 6 70001 3 1 2
+any Float 2.5 35000 1.35 -0 0.5
+any Bool yes yes yes no yes
+any String 5! 70000! 2.7! -0! true!
+any Dynamic 5 Int 70000 Int 2.7 Float -0 Int true Bool
+any Null<Int> 5 70000 2.7 -0 true
+throws caught boom 1
+null function caught Null Function Pointer
+twice 9
+many 400088890
+number types to Int 201 -99 -29999 60001 66
+number types to Float 2.5
+number types to Dynamic 1.25 Float, 200 Int, -100 Int, 60000 Int, -1294967296 Int, 5 Int, 65 Int
+number pairs 1 -0.5 Float 2 255 Int 3 7 Int
+strings alone a! null! b String null null
+field calls 35 2:0.5 42 3:-0 7 0:1
+typed results 21 3 true q!
+typed results of an Int 21 false 21 21 Int
+typed results of a Float 9 false -0 4 Int
+typed results of a Bool 0 1 true false Bool
+typed results of a String null! String 0
+typed results of a Dynamic 4 4.5 4.5
+void got 40
+void got 2
+typed results with 42 and 45 and 1 2.5 true s 5 -0 7 arguments
+typed results of a null function caught Null Function Pointer
+extra arguments 2 4

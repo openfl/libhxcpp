@@ -8,6 +8,7 @@
 // It uses dynamic_cast to provide strongly-typed access to the real class.
 
 #include <type_traits>
+#include <utility>
 
 namespace hx
 {
@@ -26,6 +27,11 @@ namespace hx
 
    template<typename TReturn, typename... TArgs>
    hx::Object *NewStaticFunction(TReturn (*inFunction)(TArgs...));
+
+   // hx/TypedCall.h, included at the end of this file
+   template<typename... TArgs> struct IsTypedCall;
+   template<typename TResult, typename... TArgs>
+   TResult callFunction(const ::Dynamic &inFunction, TArgs &&... inArgs);
 }
 
 
@@ -353,6 +359,20 @@ public:
    inline  ::Dynamic operator()(const Dynamic& inArg0, const Dynamic& inArg1, const Dynamic& inArg2, const Dynamic& inArg3) { CheckFPtr(); return mPtr->__run(inArg0, inArg1, inArg2, inArg3); }
    inline  ::Dynamic operator()(const Dynamic& inArg0, const Dynamic& inArg1, const Dynamic& inArg2, const Dynamic& inArg3, const Dynamic& inArg4) { CheckFPtr(); return mPtr->__run(inArg0, inArg1, inArg2, inArg3, inArg4); }
 
+   #ifdef HXCPP_SCRIPTABLE
+   // Generated code calls a function value with each argument as its own type, so a
+   // number, a Bool or a String reaches a script closure as it is, as a call from a
+   // script passes it, through hx::callFunction. Any other function value gets them
+   // boxed through __run, as the overloads above would have boxed them. See
+   // hx::IsTypedCall. Only a scriptable build has script closures, and hx::Object
+   // differs with HXCPP_SCRIPTABLE, so a program has this throughout or not at all
+   template<typename... TArgs>
+   inline typename std::enable_if<hx::IsTypedCall<TArgs...>::value, ::Dynamic>::type operator()(TArgs &&... inArgs)
+   {
+      return hx::callFunction< ::Dynamic>(*this, std::forward<TArgs>(inArgs)...);
+   }
+   #endif
+
    HX_DECLARE_DYNAMIC_FUNCTIONS;
 #endif
 
@@ -537,6 +557,6 @@ double operator%(const float &inLHS,const Dynamic &inRHS);
 template<typename T,typename H> String::String(const cpp::Struct<T,H> &inRHS) { *this = (String)inRHS; }
 template<typename OBJ> String::String(const hx::ObjectPtr<OBJ> &inRHS) { *this = Dynamic(inRHS); }
 
-
+#include <hx/TypedCall.h>
 
 #endif

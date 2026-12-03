@@ -1,0 +1,45 @@
+-- compiled
+sizes none 0,int 7,bool true,float 0,string str0,array 4,dynamic dyn0,object 1 | none 1,int 8,bool false,float 2.5,string str1,array 5,dynamic dyn1,object 2 | none 2,int 9,bool true,float 5,string str2,array 6,dynamic dyn2,object 3
+mixed 10 0.5 x [1,2] 4 m4 5 2 6 4 7 | 20 1.5 y null 4 m4 5 2 6 4 7 | 30 2.25 z d 9 m9 10 4.5 11 9 12
+parts 964 965 w242 w252
+no arguments 52 42
+one site 628204 19910
+boxed 17590 19916
+field 24 19921
+mismatch 0.5 6 12 6 3
+result unused [0,1,2,3]
+null [throws,throws]
+throws [4,cap1,7,cap3,10] 14 -4 10
+recursion 6765
+deep 250 10
+after a collection 346
+-- script, JIT off
+sizes none 0,int 7,bool true,float 0,string str0,array 4,dynamic dyn0,object 1 | none 1,int 8,bool false,float 2.5,string str1,array 5,dynamic dyn1,object 2 | none 2,int 9,bool true,float 5,string str2,array 6,dynamic dyn2,object 3
+mixed 10 0.5 x [1,2] 4 m4 5 2 6 4 7 | 20 1.5 y null 4 m4 5 2 6 4 7 | 30 2.25 z d 9 m9 10 4.5 11 9 12
+parts 964 965 w242 w252
+no arguments 52 42
+one site 628204 19910
+boxed 17590 19916
+field 24 19921
+mismatch 0.5 6 12 6 3
+result unused [0,1,2,3]
+null [throws,throws]
+throws [4,cap1,7,cap3,10] 14 -4 10
+recursion 6765
+deep 250 10
+after a collection 346
+-- script, JIT on
+sizes none 0,int 7,bool true,float 0,string str0,array 4,dynamic dyn0,object 1 | none 1,int 8,bool false,float 2.5,string str1,array 5,dynamic dyn1,object 2 | none 2,int 9,bool true,float 5,string str2,array 6,dynamic dyn2,object 3
+mixed 10 0.5 x [1,2] 4 m4 5 2 6 4 7 | 20 1.5 y null 4 m4 5 2 6 4 7 | 30 2.25 z d 9 m9 10 4.5 11 9 12
+parts 964 965 w242 w252
+no arguments 52 42
+one site 628204 19910
+boxed 17590 19916
+field 24 19921
+mismatch 0.5 6 12 6 3
+result unused [0,1,2,3]
+null [throws,throws]
+throws [4,cap1,7,cap3,10] 14 -4 10
+recursion 6765
+deep 250 10
+after a collection 346

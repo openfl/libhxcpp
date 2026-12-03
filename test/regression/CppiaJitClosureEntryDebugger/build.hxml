@@ -1,0 +1,10 @@
+-cp ../CppiaJitClosureEntry
+--main Script
+-cppia bin/script.cppia
+--next
+-cp ../CppiaJitClosureEntry
+--main Main
+-cpp bin
+-D scriptable
+-D HXCPP_DEBUGGER
+--dce no
