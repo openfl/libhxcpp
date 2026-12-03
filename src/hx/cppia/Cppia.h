@@ -365,6 +365,32 @@ struct ScriptCallable : public CppiaDynamicExpr
    };
    std::vector<JitLocal>        jitLocals;
    void genPass(CppiaCompiler *compiler, bool inMeasure);
+
+   // The compiled entries of typed calls from host code, for each kinds code
+   //  those calls have used, made from the compiled code on first use. One with
+   //  no entry is a call whose result typedCall converts. Read without a lock,
+   //  and added to under the compile lock
+   struct RunEntry
+   {
+      int kinds;
+      hx::ScriptClosureRunEntry entry;
+      RunEntry *next;
+   };
+   std::atomic<RunEntry *>      runEntries;
+   // No function has entries for more kinds codes than this, which only host
+   //  code calling one function value with arguments of many types reaches
+   enum { maxRunEntries = 8 };
+   // The entry for inKinds, or null: for a function the JIT has compiled, whose
+   //  typedCallMatch is the call's
+   inline hx::ScriptClosureRunEntry getRunEntry(int inKinds)
+   {
+      int count = 0;
+      for(RunEntry *e = runEntries.load(std::memory_order_acquire); e; e=e->next, count++)
+         if (e->kinds==inKinds)
+            return e->entry;
+      return count<maxRunEntries ? makeRunEntry(inKinds) : 0;
+   }
+   hx::ScriptClosureRunEntry makeRunEntry(int inKinds);
    #endif
 
    // What jitted code calling a closure of this function compares, interned by

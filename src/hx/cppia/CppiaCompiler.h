@@ -314,6 +314,47 @@ typedef void (*OnReturnFunc)(class CppiaCompiler *inCompiler, int stackSize);
 
 typedef std::vector<JumpId> ThrowList;
 
+// What a compiled entry for typed calls from host code (hx::ScriptClosureRunEntry)
+//  does for one function and one set of argument and result kinds: what the typed
+//  call does in C++, with every position known
+struct JitRunEntryPlan
+{
+   // A copy of size bytes, from an offset in the closure to one in the frame
+   struct Copy
+   {
+      int from;
+      int to;
+      int size;
+   };
+   enum ResultHow
+   {
+      resultNone,
+      resultInt,
+      // An Int that is 1 for any value but 0, as an int or as a bool
+      resultIntOfBool,
+      resultBoolOfInt,
+      // resultSize bytes as they are
+      resultCopy,
+      // Boxed by boxResult(function, the frame), which gives the object
+      resultBox,
+   };
+
+   CppiaFunc code;
+   int stackSize;
+   // The kinds of the arguments, hx::TypedCallKind values, and where each goes
+   std::vector<int> argKinds;
+   std::vector<int> argPos;
+   // Where the pointer goes for the call: past the arguments
+   int argsEnd;
+   // this, which goes to the frame's first slot, and the captured variables
+   int thisFrom;
+   std::vector<Copy> captures;
+   ResultHow resultHow;
+   int resultSize;
+   void *boxResult;
+   void *function;
+};
+
 
 class CppiaCompiler
 {
@@ -322,6 +363,9 @@ public:
    virtual ~CppiaCompiler() { }
 
    static void freeCompiled(CppiaFunc inFunc);
+   // The entry of inPlan, an hx::ScriptClosureRunEntry, or null where the JIT
+   //  cannot make it. freeCompiled frees it
+   static void *genRunEntry(const JitRunEntryPlan &inPlan);
    // Whether the JIT can get executable memory here, found once by trying
    static bool canRun();
    // Says once, when the JIT is enabled but cannot run, that scripts are interpreted

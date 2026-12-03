@@ -1951,6 +1951,137 @@ void CppiaCompiler::freeCompiled(CppiaFunc inFunc)
    sljit_free_code((void *)inFunc, NULL);
 }
 
+// inSize bytes from inFrom+inFromOffset to inTo+inToOffset, a word at a time and
+//  then the 4 bytes past the words, through R0. Captures and frame slots can sit
+//  at any multiple of 4
+static void genRunEntryCopy(struct sljit_compiler *c, sljit_s32 inFrom, sljit_sw inFromOffset,
+                            sljit_s32 inTo, sljit_sw inToOffset, int inSize)
+{
+   int done = 0;
+   for(; done+(int)sizeof(sljit_sw)<=inSize; done+=(int)sizeof(sljit_sw))
+   {
+      sljit_emit_op1(c, SLJIT_MOV, SLJIT_R0, 0, SLJIT_MEM1(inFrom), inFromOffset+done);
+      sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(inTo), inToOffset+done, SLJIT_R0, 0);
+   }
+   if (done+4<=inSize)
+   {
+      sljit_emit_op1(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(inFrom), inFromOffset+done);
+      sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(inTo), inToOffset+done, SLJIT_R0, 0);
+   }
+}
+
+void *CppiaCompiler::genRunEntry(const JitRunEntryPlan &inPlan)
+{
+   typedef JitRunEntryPlan Plan;
+   struct sljit_compiler *c = sljit_create_compiler(NULL);
+   if (!c)
+      return 0;
+
+   // The context in S0 and where the result goes in S1, the closure in R1 and the
+   //  arguments in R2. The frame, where the context's pointer is, goes in S2, and
+   //  the context's frame, which the call puts back, in S3
+   sljit_emit_enter(c, 0, SLJIT_ARGS4(32, P, P_R, P_R, P), 3, 4, 0);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_S2, 0, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer));
+
+   // A frame past the end of the stack is the typed call's to make
+   sljit_emit_op2(c, SLJIT_ADD, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, inPlan.stackSize);
+   struct sljit_jump *deep = sljit_emit_cmp(c, SLJIT_GREATER, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,stackEnd));
+
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_S3, 0, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame));
+
+   // this and the captured variables, as enterFrame copies them, which leaves R1
+   //  for the arguments. R3 is virtual on x86-32, so it cannot address memory
+   genRunEntryCopy(c, SLJIT_R1, inPlan.thisFrom, SLJIT_S2, 0, (int)sizeof(hx::Object *));
+   for(size_t i=0; i<inPlan.captures.size(); i++)
+   {
+      const Plan::Copy &copy = inPlan.captures[i];
+      genRunEntryCopy(c, SLJIT_R1, copy.from, SLJIT_S2, copy.to, copy.size);
+   }
+
+   // The arguments, as the typed call pushes them
+   for(size_t a=0; a<inPlan.argKinds.size(); a++)
+   {
+      sljit_sw from = (sljit_sw)(a*sizeof(hx::TypedCallArg));
+      sljit_sw to = inPlan.argPos[a];
+      switch(inPlan.argKinds[a])
+      {
+         case hx::typedCallInt:
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_R2), from);
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S2), to, SLJIT_R0, 0);
+            break;
+         case hx::typedCallBool:
+            sljit_emit_op1(c, SLJIT_MOV_U8, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_R2), from);
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S2), to, SLJIT_R0, 0);
+            break;
+         case hx::typedCallFloat:
+            genRunEntryCopy(c, SLJIT_R2, from, SLJIT_S2, to, (int)sizeof(Float));
+            break;
+         case hx::typedCallString:
+            sljit_emit_op1(c, SLJIT_MOV, SLJIT_R1, 0, SLJIT_MEM1(SLJIT_R2), from);
+            genRunEntryCopy(c, SLJIT_R1, 0, SLJIT_S2, to, (int)sizeof(String));
+            break;
+         default:
+            genRunEntryCopy(c, SLJIT_R2, from, SLJIT_S2, to, (int)sizeof(hx::Object *));
+      }
+   }
+
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame), SLJIT_S2, 0);
+   sljit_emit_op2(c, SLJIT_ADD, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer), SLJIT_S2, 0, SLJIT_IMM, inPlan.argsEnd);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_R0, 0, SLJIT_S0, 0);
+   sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS1V(P), SLJIT_IMM, (sljit_sw)inPlan.code);
+
+   struct sljit_jump *threw = sljit_emit_cmp(c, SLJIT_NOT_EQUAL, SLJIT_MEM1(SLJIT_S0), offsetof(hx::StackContext,exception), SLJIT_IMM, 0);
+
+   // The result, which the function left at the frame
+   switch(inPlan.resultHow)
+   {
+      case Plan::resultNone:
+         break;
+      case Plan::resultInt:
+         sljit_emit_op1(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_S2), 0);
+         sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         break;
+      case Plan::resultIntOfBool:
+      case Plan::resultBoolOfInt:
+         sljit_emit_op2u(c, SLJIT_SUB32 | SLJIT_SET_Z, SLJIT_MEM1(SLJIT_S2), 0, SLJIT_IMM, 0);
+         sljit_emit_op_flags(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_NOT_ZERO);
+         if (inPlan.resultHow==Plan::resultBoolOfInt)
+            sljit_emit_op1(c, SLJIT_MOV_U8, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         else
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         break;
+      case Plan::resultCopy:
+         genRunEntryCopy(c, SLJIT_S2, 0, SLJIT_S1, 0, inPlan.resultSize);
+         break;
+      case Plan::resultBox:
+         sljit_emit_op1(c, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, (sljit_sw)inPlan.function);
+         sljit_emit_op1(c, SLJIT_MOV, SLJIT_R1, 0, SLJIT_S2, 0);
+         sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS2(P, P, P), SLJIT_IMM, SLJIT_FUNC_ADDR(inPlan.boxResult));
+         sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         break;
+   }
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer), SLJIT_S2, 0);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame), SLJIT_S3, 0);
+   sljit_emit_return(c, SLJIT_MOV32, SLJIT_IMM, 0);
+
+   // An exception stays in the context for the typed call to throw
+   sljit_set_label(threw, sljit_emit_label(c));
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer), SLJIT_S2, 0);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame), SLJIT_S3, 0);
+   sljit_emit_return(c, SLJIT_MOV32, SLJIT_IMM, 2);
+
+   sljit_set_label(deep, sljit_emit_label(c));
+   sljit_emit_return(c, SLJIT_MOV32, SLJIT_IMM, 1);
+
+   void *entry;
+   {
+      JitWritable writable;
+      entry = sljit_generate_code(c, 0, NULL);
+   }
+   sljit_free_compiler(c);
+   return entry;
+}
+
 CppiaCompiler *CppiaCompiler::create(int inFrameSize)
 {
    return new CppiaJitCompiler(inFrameSize);

@@ -209,6 +209,12 @@ typedef void (*ScriptClosureRunCall)(void *const *inState, hx::Object *inClosure
 extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureRunBegin gScriptClosureRunBegin;
 extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureRunCall gScriptClosureRunCall;
 enum { typedCallRunState = 4 };
+// The compiled entry begin may keep in ioState[typedCallRunEntry], which makes a
+//  call of the run in one go, given the context in ioState[0]: it gives 0 when it
+//  made the call, and otherwise call makes it, or throws what it left, as it does
+//  for a run without one
+typedef int (*ScriptClosureRunEntry)(void *inCtx, hx::Object *inClosure, const TypedCallArg *inArgs, void *outResult);
+enum { typedCallRunEntry = 3 };
 
 #if (HXCPP_API_LEVEL<500)
 
@@ -329,7 +335,8 @@ inline int scriptClosureResultKind(const ::Dynamic &inFunction)
 // calls one many times, as Array.sort, map and filter do. Each call gives what
 // hx::callFunction gives. A script closure whose calls go straight to its compiled
 // code has that checked once, and each call then only puts the arguments and the
-// captured variables in its frame and runs it
+// captured variables in its frame and runs it, through the run's compiled entry
+// where it has one
 template<typename TResult, typename... TArgs>
 class TypedCallRun
 {
@@ -358,7 +365,9 @@ public:
       {
          const TypedCallArg args[sizeof...(TArgs)+1] = { TypedCallArgOf<TArgs>::make(inArgs)... };
          typename TypedCallResultOf<TResult>::Storage result;
-         gScriptClosureRunCall(mState, mFunction.mPtr, args, &result);
+         ScriptClosureRunEntry entry = (ScriptClosureRunEntry)mState[typedCallRunEntry];
+         if (!entry || entry(mState[0], mFunction.mPtr, args, &result)!=0)
+            gScriptClosureRunCall(mState, mFunction.mPtr, args, &result);
          return TypedCallResultOf<TResult>::get(result);
       }
       #endif

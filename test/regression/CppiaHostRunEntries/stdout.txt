@@ -1,0 +1,45 @@
+-- compiled
+captures 1069 163.75 13 abt5abt5abt5abt5
+sorted [21,10,30,19,8,17,6,28,26,15,4,24] [-3,-2.25,-1.5,-0.75,0,0.75,1.5,2.25,3,3.75,4.5,5.25] [false,false,false,false,false,false,true,true,true]
+by a method [21,28,0,7,19,26,5,12,10,17,24,3]
+boxed ints 5 Int, 305 Int, 905 Int, 1205 Int, -295 Int
+boxed floats 0.25 Float, 0.75 Float, 1.25 Float, 1.75 Float
+boxed strings ab0 String, ab7 String
+boxed bools true Bool, false Bool, true Bool
+objects [0,5] other, [4,5] other
+kinds 5 5 true true 5 5 5 12 5 Int 5 Int, 12 12 true true 12 12 12 5 12 Int 12 Int, 19 5 true true 19 12 19 5 19 Int 5 Int
+kinds called 36 times
+throws 3 at 5 ab 5 0.25 ab true [1,2,3]
+after throws 1069 163.75 13 abt5abt5abt5abt5
+deep 174720.25 456.25
+collecting -204672724
+-- script, JIT on
+captures 1069 163.75 13 abt5abt5abt5abt5
+sorted [21,10,30,19,8,17,6,28,26,15,4,24] [-3,-2.25,-1.5,-0.75,0,0.75,1.5,2.25,3,3.75,4.5,5.25] [false,false,false,false,false,false,true,true,true]
+by a method [21,28,0,7,19,26,5,12,10,17,24,3]
+boxed ints 5 Int, 305 Int, 905 Int, 1205 Int, -295 Int
+boxed floats 0.25 Float, 0.75 Float, 1.25 Float, 1.75 Float
+boxed strings ab0 String, ab7 String
+boxed bools true Bool, false Bool, true Bool
+objects [0,5] other, [4,5] other
+kinds 5 5 true true 5 5 5 12 5 Int 5 Int, 12 12 true true 12 12 12 5 12 Int 12 Int, 19 5 true true 19 12 19 5 19 Int 5 Int
+kinds called 36 times
+throws 3 at 5 ab 5 0.25 ab true [1,2,3]
+after throws 1069 163.75 13 abt5abt5abt5abt5
+deep 174720.25 456.25
+collecting -204672724
+-- script, JIT off
+captures 1069 163.75 13 abt5abt5abt5abt5
+sorted [21,10,30,19,8,17,6,28,26,15,4,24] [-3,-2.25,-1.5,-0.75,0,0.75,1.5,2.25,3,3.75,4.5,5.25] [false,false,false,false,false,false,true,true,true]
+by a method [21,28,0,7,19,26,5,12,10,17,24,3]
+boxed ints 5 Int, 305 Int, 905 Int, 1205 Int, -295 Int
+boxed floats 0.25 Float, 0.75 Float, 1.25 Float, 1.75 Float
+boxed strings ab0 String, ab7 String
+boxed bools true Bool, false Bool, true Bool
+objects [0,5] other, [4,5] other
+kinds 5 5 true true 5 5 5 12 5 Int 5 Int, 12 12 true true 12 12 12 5 12 Int 12 Int, 19 5 true true 19 12 19 5 19 Int 5 Int
+kinds called 36 times
+throws 3 at 5 ab 5 0.25 ab true [1,2,3]
+after throws 1069 163.75 13 abt5abt5abt5abt5
+deep 174720.25 456.25
+collecting -204672724
