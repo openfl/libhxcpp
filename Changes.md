@@ -2,6 +2,8 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a checkout of libhxcpp, as haxelib dev and haxelib git install it, defining libhxcpp and hxcpp as 6.0.0 whatever its version: extraParams.hxml named 6.0.0 in every commit, and a release corrected it only in the package it built. So (libhxcpp >= version("6.0.2")) was false in a build against a checkout of 6.1.0, and against the commit a release tag names, and a C++ build against one warned that Haxe generated this code for hxcpp 6.0.0. extraParams.hxml names the version haxelib.json gives in every commit now: a test holds the two together, and a release stops when they differ instead of correcting the line in its package
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 

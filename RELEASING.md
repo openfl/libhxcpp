@@ -33,13 +33,14 @@ libhxcpp 6.0.0 (unreleased)
 ------------------------------------------------------------
 ```
 
-`haxelib.json` carries the same version. Each pull request that changes something a user would notice adds its line to this section.
+`haxelib.json` carries the same version, and so do the two lines of `extraParams.hxml` that define `libhxcpp` and `hxcpp` for a build. `haxelib dev` and `haxelib git` install a commit as it is, so both files name the version in every commit, and CI on `main` fails when they differ. Each pull request that changes something a user would notice adds its line to this section.
 
 ### 2. Make the release commit
 
 One commit, and nothing else in it:
 
 - set `"version"` in `haxelib.json` to exactly the version being released, for example `6.0.0-beta.1` or `6.0.0`;
+- set the same version in the `libhxcpp` and `hxcpp` lines of `extraParams.hxml`;
 - change the top heading of Changes.md to match it, without "(unreleased)": `libhxcpp 6.0.0-beta.1`.
 
 Check it locally before pushing:
@@ -60,10 +61,11 @@ In the Actions tab, open **release** and run it on `main` (or on a release branc
 - it is not run on `main` or a `release/<major>.<minor>` branch;
 - the version in `haxelib.json` is not one haxelib accepts;
 - the top heading of Changes.md does not name that version;
+- `extraParams.hxml` does not define `libhxcpp` and `hxcpp` as that version;
 - `v<version>` is already released;
 - CI did not pass on the commit. If a failure is known and unrelated, run it again with **allow_failed_ci** and say why in the release notes.
 
-Otherwise it writes the version into `include/HxcppVersion.h` (`HXCPP_VERSION` and `LIBHXCPP_VERSION`) and `extraParams.hxml` (the `libhxcpp` and `hxcpp` defines, set by a macro rather than `-D` lines, which hxp misreads), builds the build tool and the cppia host for Windows, macOS and Linux, tags `v<version>`, and publishes the release with the top section of Changes.md as its notes. A pre-release version is published as a GitHub pre-release.
+Otherwise it writes the version into `include/HxcppVersion.h` (`HXCPP_VERSION` and `LIBHXCPP_VERSION`), builds the build tool and the cppia host for Windows, macOS and Linux, tags `v<version>`, and publishes the release with the top section of Changes.md as its notes. A pre-release version is published as a GitHub pre-release.
 
 Then submit the release's zip to haxelib, from an account listed in `contributors` in `haxelib.json`:
 
@@ -75,7 +77,7 @@ haxelib finds the package's `haxelib.json` inside the zip's top folder. Only the
 
 ### 4. Open the next cycle
 
-Straight after the release, one commit that sets `haxelib.json` to the version `main` now works toward and adds a new section above the released one:
+Straight after the release, one commit that sets `haxelib.json` and `extraParams.hxml` to the version `main` now works toward and adds a new section above the released one:
 
 ```
 libhxcpp 6.0.1 (unreleased)
