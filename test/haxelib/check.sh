@@ -132,6 +132,17 @@ haxelib run libhxcpp setup > /dev/null 2>&1
 out=$(haxelib run libhxcpp off 2>&1)
 contains "off without hxcpp says how to install it" "$out" "haxelib install hxcpp"
 
+# This checkout, as haxelib dev and haxelib git install it: no release made
+# it, and a build still gets the version in its haxelib.json
+checkout="$ROOT"
+if command -v cygpath > /dev/null; then
+   checkout=$(cygpath -m "$ROOT")
+fi
+version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/haxelib.json")
+haxelib dev libhxcpp "$checkout" > /dev/null
+out=$(haxe -cp "$WORK" -lib libhxcpp --macro "Probe.run()" --no-output 2>&1)
+contains "a checkout gets the version in its haxelib.json" "$out" "hxcpp=$version libhxcpp=$version"
+
 echo
 if [ "$failures" -eq 0 ]; then
    echo "all checks passed"

@@ -8,17 +8,19 @@ using StringTools;
 
    The version is the one written in haxelib.json, used as it is: nothing is
    counted up. The top section of Changes.md has to be headed with the same
-   version, so a release is always a deliberate commit with its notes.
+   version, so a release is always a deliberate commit with its notes, and
+   extraParams.hxml has to define libhxcpp and hxcpp as that version.
 
    Usage, from the repository root:
 
       haxe -p tools/release --run Release check
-         Validates the version and the Changes.md heading, then prints
-         version=<version> and prerelease=<true|false>.
+         Validates the version, the Changes.md heading and the defines of
+         extraParams.hxml, then prints version=<version> and
+         prerelease=<true|false>.
 
       haxe -p tools/release --run Release stamp
-         Does what check does, then writes include/HxcppVersion.h and
-         extraParams.hxml for the version.
+         Does what check does, then writes include/HxcppVersion.h for the
+         version.
 
       haxe -p tools/release --run Release notes <file>
          Writes the body of the top Changes.md section to <file>.
@@ -67,6 +69,25 @@ class Release
       if (heading != expected)
          throw new ReleaseError('The top section of Changes.md is headed "$heading"; a release of $version needs "$expected"');
 
+      // extraParams.hxml gives every build that uses the library its libhxcpp
+      // and hxcpp defines: -D libhxcpp=<version>, so code can tell it is on
+      // libhxcpp and compare with version("x.y.z"), and -D hxcpp, so code that
+      // checks for hxcpp works the same whichever name it asked for. They are
+      // set by a macro rather than -D lines: tools such as hxp take the line
+      // before a library's -D line in `haxelib path` output as its path.
+      // The commit has to name the version there itself, and nothing is written
+      // into the package for it: haxelib dev and haxelib git install a commit
+      // as it is, so a line a release alone corrected was wrong in every
+      // checkout, and in the commit its own tag names.
+      final lines = [for (line in File.getContent("extraParams.hxml").replace("\r", "").split("\n")) line.trim()];
+      for (name in ["libhxcpp", "hxcpp"])
+      {
+         final needed = '--macro haxe.macro.Compiler.define("$name","$version")';
+         final defining = [for (line in lines) if (line.startsWith('--macro haxe.macro.Compiler.define("$name",')) line];
+         if (defining.length != 1 || defining[0] != needed)
+            throw new ReleaseError('extraParams.hxml does not define $name as $version and nothing else; a release of $version needs the one line $needed');
+      }
+
       return version;
    }
 
@@ -92,24 +113,6 @@ class Release
          '#endif',
          ''
       ].join("\n"));
-
-      // Builds that use the library get -D libhxcpp=<version>, so code can tell
-      // it is on libhxcpp and compare with version("x.y.z"), and -D hxcpp, so code
-      // that checks for hxcpp works the same whether it asked for hxcpp or libhxcpp.
-      // A macro rather than -D lines: tools such as hxp take the line before a
-      // library's -D line in `haxelib path` output as its path.
-      // Only those two lines are rewritten: the file's other lines, such as the
-      // incremental collector's configuration macro, ship as they are.
-      File.saveContent("extraParams.hxml", stampedExtraParams(File.getContent("extraParams.hxml"), version));
-   }
-
-   static final DEFINE_LINE = ~/^--macro haxe\.macro\.Compiler\.define\("(libhxcpp|hxcpp)",/;
-
-   static function stampedExtraParams(current:String, version:String):String
-   {
-      final defines = [for (name in ["libhxcpp", "hxcpp"]) '--macro haxe.macro.Compiler.define("$name","$version")'];
-      final kept = [for (line in current.replace("\r", "").split("\n")) if (line.trim() != "" && !DEFINE_LINE.match(line.trim())) line];
-      return defines.concat(kept).join("\n") + "\n";
    }
 
    // The first section of Changes.md: a heading line underlined with dashes,
