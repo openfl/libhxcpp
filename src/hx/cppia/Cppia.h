@@ -228,7 +228,7 @@ struct CppiaExpr : public CppiaOwned<CppiaExpr>
 
    virtual ExprType    getType() { return etObject; }
 
-   virtual int         runInt(CppiaCtx *ctx)    { return runFloat(ctx); }
+   virtual int         runInt(CppiaCtx *ctx)    { return hx::DoubleToInt(runFloat(ctx)); }
    virtual Float       runFloat(CppiaCtx *ctx) { return 0.0; }
    virtual ::String    runString(CppiaCtx *ctx)
    {

@@ -133,7 +133,7 @@ public:
    String toString() HXCPP_OVERRIDE { return String(mValue); }
    String __ToString() const HXCPP_OVERRIDE { return String(mValue); }
    double __ToDouble() const HXCPP_OVERRIDE { return mValue; }
-   int __ToInt() const HXCPP_OVERRIDE { return (int)mValue; }
+   int __ToInt() const HXCPP_OVERRIDE { return hx::DoubleToInt(mValue); }
    cpp::Int64 __ToInt64() const HXCPP_OVERRIDE { return (cpp::Int64)mValue; }
 
    int __Compare(const hx::Object *inRHS) const HXCPP_OVERRIDE
