@@ -2,6 +2,8 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed Sys.args() on Windows losing letters outside ASCII in a console program: main is given its arguments in the ANSI code page, and they were read as UTF-8. A letter of the code page, as the e acute of a Western one, came out as U+FFFD, and a letter the code page lacks was a "?" before the program started. An argument could end in the wrong place too: for a character it lacks Windows writes the nearest it has, which for a full width quote (U+FF02) is a quote. The arguments are now the C runtime's written as UTF-8 where the ANSI command line holds every character, and are split from the wide command line by the same rules where it does not, where a program linked with setargv.obj gets no wildcards expanded; a command line of ASCII is left as it was. A cppia script run by Cppia.exe gets the same arguments
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 
