@@ -1,0 +1,87 @@
+-- compiled
+i 15
+f 1.5
+b true
+ii 13
+fi 7
+bi -3
+if 1.75
+ff 1.5
+bf 0.75
+ib true
+fb false
+bb false
+iff 2.25
+fbi 3
+bib true
+ifbi 5
+ifbif 3
+ffffb true
+no result: v i7 f0.5 btrue false1.259
+bound method 11
+static function 42
+repeated 3500
+null function throws
+Float result as Int 2
+Int result as Bool true
+Int result as Float 3
+Int argument for a Float 6
+null result as Int 0
+-- script, JIT off
+i 15
+f 1.5
+b true
+ii 13
+fi 7
+bi -3
+if 1.75
+ff 1.5
+bf 0.75
+ib true
+fb false
+bb false
+iff 2.25
+fbi 3
+bib true
+ifbi 5
+ifbif 3
+ffffb true
+no result: v i7 f0.5 btrue false1.259
+bound method 11
+static function 42
+repeated 3500
+null function throws
+Float result as Int 2
+Int result as Bool true
+Int result as Float 3
+Int argument for a Float 6
+null result as Int 0
+-- script, JIT on
+i 15
+f 1.5
+b true
+ii 13
+fi 7
+bi -3
+if 1.75
+ff 1.5
+bf 0.75
+ib true
+fb false
+bb false
+iff 2.25
+fbi 3
+bib true
+ifbi 5
+ifbif 3
+ffffb true
+no result: v i7 f0.5 btrue false1.259
+bound method 11
+static function 42
+repeated 3500
+null function throws
+Float result as Int 2
+Int result as Bool true
+Int result as Float 3
+Int argument for a Float 6
+null result as Int 0

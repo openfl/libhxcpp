@@ -375,6 +375,60 @@ public:
    }
 };
 
+// The calls a compiler writes for a call through a function value whose arguments
+// are each exactly an Int, a Float or a Bool, and whose result is wanted as one of
+// those or not at all (hxc's -D cpp-typed-calls):
+//
+//    ::hx::callScript_<arguments><result>(inFunction, inArgs...)
+//
+// named by a letter for each argument's type, then one for the result's: i int,
+// f Float, b bool, v for no result. callScript_fib takes a Float and an Int and
+// gives a bool. Each is hx::callFunction with those types: a script closure taking
+// exactly those types runs with the values as they are, and anything else runs
+// through __run, its result converted as generated code converts a Dynamic. Up to
+// 4 arguments
+#define HX_SCRIPT_CALLS(NAME, PARAMS, ARGS) \
+   inline int callScript_##NAME##i PARAMS { return ::hx::callFunction<int> ARGS; } \
+   inline Float callScript_##NAME##f PARAMS { return ::hx::callFunction<Float> ARGS; } \
+   inline bool callScript_##NAME##b PARAMS { return ::hx::callFunction<bool> ARGS; } \
+   inline void callScript_##NAME##v PARAMS { ::hx::callFunction<void> ARGS; }
+#define HX_SCRIPT_CALLS_EACH(M) M(i,int) M(f,Float) M(b,bool)
+
+#define HX_SCRIPT_CALLS_1(A,TA) \
+   HX_SCRIPT_CALLS(A, (const ::Dynamic &inFunction, TA a), (inFunction, a))
+#define HX_SCRIPT_CALLS_2(A,TA,B,TB) \
+   HX_SCRIPT_CALLS(A##B, (const ::Dynamic &inFunction, TA a, TB b), (inFunction, a, b))
+#define HX_SCRIPT_CALLS_3(A,TA,B,TB,C,TC) \
+   HX_SCRIPT_CALLS(A##B##C, (const ::Dynamic &inFunction, TA a, TB b, TC c), (inFunction, a, b, c))
+#define HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,D,TD) \
+   HX_SCRIPT_CALLS(A##B##C##D, (const ::Dynamic &inFunction, TA a, TB b, TC c, TD d), (inFunction, a, b, c, d))
+
+#define HX_SCRIPT_CALLS_2A(A,TA) HX_SCRIPT_CALLS_2(A,TA,i,int) HX_SCRIPT_CALLS_2(A,TA,f,Float) HX_SCRIPT_CALLS_2(A,TA,b,bool)
+#define HX_SCRIPT_CALLS_3B(A,TA,B,TB) HX_SCRIPT_CALLS_3(A,TA,B,TB,i,int) HX_SCRIPT_CALLS_3(A,TA,B,TB,f,Float) HX_SCRIPT_CALLS_3(A,TA,B,TB,b,bool)
+#define HX_SCRIPT_CALLS_3A(A,TA) HX_SCRIPT_CALLS_3B(A,TA,i,int) HX_SCRIPT_CALLS_3B(A,TA,f,Float) HX_SCRIPT_CALLS_3B(A,TA,b,bool)
+#define HX_SCRIPT_CALLS_4C(A,TA,B,TB,C,TC) HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,i,int) HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,f,Float) HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,b,bool)
+#define HX_SCRIPT_CALLS_4B(A,TA,B,TB) HX_SCRIPT_CALLS_4C(A,TA,B,TB,i,int) HX_SCRIPT_CALLS_4C(A,TA,B,TB,f,Float) HX_SCRIPT_CALLS_4C(A,TA,B,TB,b,bool)
+#define HX_SCRIPT_CALLS_4A(A,TA) HX_SCRIPT_CALLS_4B(A,TA,i,int) HX_SCRIPT_CALLS_4B(A,TA,f,Float) HX_SCRIPT_CALLS_4B(A,TA,b,bool)
+
+HX_SCRIPT_CALLS(, (const ::Dynamic &inFunction), (inFunction))
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_1)
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_2A)
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_3A)
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_4A)
+
+#undef HX_SCRIPT_CALLS_4A
+#undef HX_SCRIPT_CALLS_4B
+#undef HX_SCRIPT_CALLS_4C
+#undef HX_SCRIPT_CALLS_3A
+#undef HX_SCRIPT_CALLS_3B
+#undef HX_SCRIPT_CALLS_2A
+#undef HX_SCRIPT_CALLS_4
+#undef HX_SCRIPT_CALLS_3
+#undef HX_SCRIPT_CALLS_2
+#undef HX_SCRIPT_CALLS_1
+#undef HX_SCRIPT_CALLS_EACH
+#undef HX_SCRIPT_CALLS
+
 #endif
 
 }
