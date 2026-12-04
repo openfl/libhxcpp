@@ -480,6 +480,10 @@ struct ScriptCallable : public CppiaDynamicExpr
 
 
 CppiaExpr *createCppiaExpr(CppiaStream &inStream);
+// Gives each of the module's closure calls the result type its __cppia_call_types
+//  resource has for it, before linking. Without the resource, or with one this
+//  runtime cannot read or whose count is not the module's calls', none changes
+void applyCallTypes(CppiaModule &inModule);
 CppiaExpr *createStaticAccess(CppiaExpr *inSrc, ExprType inType, void *inPtr);
 CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr);
 hx::Object * CPPIA_CALL createClosure(CppiaCtx *ctx, ScriptCallable *inFunction);
@@ -574,6 +578,10 @@ public:
    //  to no class, so the JIT finds it only here
    std::vector< ScriptCallable * > functions;
    std::vector< hx::Resource >     resources;
+   // Each CALL, a call through a function value, in the order the module was read,
+   //  which is the order it was written, until applyCallTypes gives them the result
+   //  types of the module's __cppia_call_types resource
+   std::vector< CppiaExpr * >      closureCalls;
 
    // The module's CppiaObject: what keeps it alive once released
    hx::Object                      *owner;

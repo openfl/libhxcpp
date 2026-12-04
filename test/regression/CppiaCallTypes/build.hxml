@@ -1,0 +1,15 @@
+--main Script
+-cppia bin/script.cppia
+-resource placeholder.txt@__cppia_call_types
+--next
+--main Script
+-cppia bin/stock.cppia
+--next
+--main Unsafe
+-cppia bin/unsafe.cppia
+-resource placeholder.txt@__cppia_call_types
+--next
+--main Main
+-cpp bin
+-D scriptable
+--dce no
