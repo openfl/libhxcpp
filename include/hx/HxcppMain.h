@@ -80,8 +80,16 @@
 
    extern int _hxcpp_argc;
    extern char **_hxcpp_argv;
+   #if defined(HX_WINDOWS) && !defined(HX_WINRT)
+   char **_hxcpp_windows_utf8_argv(int *ioArgc, char **inArgv);
+   #endif
    int main(int argc,char **argv)
    {
+      #if defined(HX_WINDOWS) && !defined(HX_WINRT)
+      // The C runtime's arguments are in the ANSI code page, and Sys.args()
+      // reads _hxcpp_argv as UTF-8
+      argv = _hxcpp_windows_utf8_argv(&argc, argv);
+      #endif
       _hxcpp_argc = argc;
       _hxcpp_argv = argv;
    #endif

@@ -32,6 +32,7 @@ typedef int64_t __int64;
 #endif
 #include <string>
 #include <map>
+#include <vector>
 #include <stdio.h>
 #include <time.h>
 #include <clocale>
@@ -55,6 +56,162 @@ void __hx_stack_push_last_exception();
 
 int _hxcpp_argc = 0;
 char **_hxcpp_argv = 0;
+
+#if defined(HX_WINDOWS) && !defined(HX_WINRT)
+
+// One argument as UTF-8, kept for the life of the program as main's own are
+static char *hxUtf8Argument(const wchar_t *inText, int inLength)
+{
+   int bytes = inLength ? WideCharToMultiByte(CP_UTF8, 0, inText, inLength, 0, 0, 0, 0) : 0;
+   char *result = (char *)malloc(bytes + 1);
+   if (bytes)
+      WideCharToMultiByte(CP_UTF8, 0, inText, inLength, result, bytes, 0, 0);
+   result[bytes] = '\0';
+   return result;
+}
+
+// Text of the ANSI code page as UTF-16. False when there is none to give:
+// the text is empty, or Windows will not convert it.
+static bool hxWideFromAnsi(const char *inText, std::vector<wchar_t> &outUnits)
+{
+   int length = (int)strlen(inText);
+   int count = length ? MultiByteToWideChar(CP_ACP, 0, inText, length, 0, 0) : 0;
+   if (count <= 0)
+      return false;
+   outUnits.resize(count);
+   return MultiByteToWideChar(CP_ACP, 0, inText, length, &outUnits[0], count) == count;
+}
+
+// Splits a command line by the rules of Microsoft's C runtime, "Parsing C
+// command-line arguments" in its documentation, as main's own arguments are
+static void hxSplitCommandLine(const wchar_t *inLine, std::vector< std::vector<wchar_t> > &outArguments)
+{
+   const wchar_t *p = inLine;
+   std::vector<wchar_t> argument;
+
+   // The program's name: a quote only turns quoting on or off, and a
+   // backslash is a letter of a path
+   bool inQuotes = false;
+   for( ; *p && (inQuotes || (*p != ' ' && *p != '\t')); p++)
+   {
+      if (*p == '"')
+         inQuotes = !inQuotes;
+      else
+         argument.push_back(*p);
+   }
+   outArguments.push_back(argument);
+
+   inQuotes = false;
+   for(;;)
+   {
+      while(*p == ' ' || *p == '\t')
+         p++;
+      if (!*p)
+         break;
+
+      argument.clear();
+      for(;;)
+      {
+         // 2n backslashes and a quote are n backslashes, and the quote turns
+         // quoting on or off. 2n+1 and a quote are n backslashes and the
+         // quote itself. Backslashes before anything else are themselves.
+         size_t backslashes = 0;
+         for( ; *p == '\\'; p++)
+            backslashes++;
+         bool keep = true;
+         if (*p == '"')
+         {
+            if (backslashes % 2 == 0)
+            {
+               // Two quotes inside quotes are one quote, still inside
+               if (inQuotes && p[1] == '"')
+                  p++;
+               else
+               {
+                  keep = false;
+                  inQuotes = !inQuotes;
+               }
+            }
+            backslashes /= 2;
+         }
+         argument.insert(argument.end(), backslashes, L'\\');
+
+         if (!*p || (!inQuotes && (*p == ' ' || *p == '\t')))
+            break;
+         if (keep)
+            argument.push_back(*p);
+         p++;
+      }
+      outArguments.push_back(argument);
+   }
+}
+
+// What a program's main does with its arguments before anything reads them.
+//
+// The C runtime splits the ANSI copy of the command line, so main is given
+// bytes of the ANSI code page, and __get_args reads UTF-8: a letter of the
+// code page came out as U+FFFD, and a letter it lacks was "?" before the
+// program started.
+//
+//  - A command line of ASCII is left as it is.
+//  - Where the ANSI copy still holds every character, the arguments stay the
+//    runtime's and are only written as UTF-8, so its splitting is kept, and
+//    its wildcard expansion in a program built for that.
+//  - Where it does not, the command line itself is split here, by the same
+//    rules. The ANSI copy is not safe even to split: Windows puts the nearest
+//    character it has in place of one it lacks, and for U+FF02 that is a
+//    quote, which moved where an argument ends. Nothing expands wildcards
+//    here, so a program built for that gets none on such a command line.
+char **_hxcpp_windows_utf8_argv(int *ioArgc, char **inArgv)
+{
+   const wchar_t *wide = GetCommandLineW();
+   const char *ansi = GetCommandLineA();
+   if (!wide || !ansi)
+      return inArgv;
+
+   int wideLength = 0;
+   bool ascii = true;
+   for( ; wide[wideLength]; wideLength++)
+      if (wide[wideLength] >= 0x80)
+         ascii = false;
+   if (ascii)
+      return inArgv;
+
+   std::vector<wchar_t> units;
+   bool ansiHoldsAll = hxWideFromAnsi(ansi, units) && units.size() == (size_t)wideLength &&
+                       !memcmp(&units[0], wide, sizeof(wchar_t) * wideLength);
+
+   std::vector<char *> arguments;
+   if (ansiHoldsAll)
+   {
+      for(int i = 0; i < *ioArgc; i++)
+      {
+         // An argument that will not convert stays as the runtime gave it
+         if (hxWideFromAnsi(inArgv[i], units))
+            arguments.push_back( hxUtf8Argument(&units[0], (int)units.size()) );
+         else
+            arguments.push_back( inArgv[i] );
+      }
+   }
+   else
+   {
+      std::vector< std::vector<wchar_t> > split;
+      hxSplitCommandLine(wide, split);
+      for(size_t i = 0; i < split.size(); i++)
+         arguments.push_back( hxUtf8Argument(split[i].empty() ? L"" : &split[i][0], (int)split[i].size()) );
+   }
+
+   // Never freed, and a program may move _hxcpp_argv along it, as the cppia
+   // host does to hide its own options from a script
+   char **result = (char **)malloc(sizeof(char *) * (arguments.size() + 1));
+   for(size_t i = 0; i < arguments.size(); i++)
+      result[i] = arguments[i];
+   result[arguments.size()] = 0;
+   *ioArgc = (int)arguments.size();
+   return result;
+}
+
+#endif
 
 namespace hx
 {

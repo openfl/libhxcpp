@@ -5,6 +5,7 @@
 # Emscripten job fails.
 
 AnonConcurrentString: threads
+ArgsWide: processes
 ArrayConcurrentString: threads
 AtomicFieldSpinSafePoint: threads (std::thread, which needs a pthreads build)
 AtomicSafePointUnregisteredThread: threads (std::thread, which needs a pthreads build)
