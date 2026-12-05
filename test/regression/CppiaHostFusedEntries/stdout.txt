@@ -1,0 +1,36 @@
+-- compiled
+kinds 17 1.5 true 14 1.5 true false 3
+no result v3,t7
+bound method 11 275
+objects at3 9,3 21 1.5
+registers 15694 22662
+throws 10 caught big 5 20
+script caught big 9, then 4 3 0.5 t [1,2]
+nested throw caught big 4 11
+sort third compare [1,2,3,5,8,9]
+collection g49g5010000 1.75 20100
+recursion 31278400 2343
+-- script, JIT on
+kinds 17 1.5 true 14 1.5 true false 3
+no result v3,t7
+bound method 11 275
+objects at3 9,3 21 1.5
+registers 15694 22662
+throws 10 caught big 5 20
+script caught big 9, then 4 3 0.5 t [1,2]
+nested throw caught big 4 11
+sort third compare [1,2,3,5,8,9]
+collection g49g5010000 1.75 20100
+recursion 31278400 2343
+-- script, JIT off
+kinds 17 1.5 true 14 1.5 true false 3
+no result v3,t7
+bound method 11 275
+objects at3 9,3 21 1.5
+registers 15694 22662
+throws 10 caught big 5 20
+script caught big 9, then 4 3 0.5 t [1,2]
+nested throw caught big 4 11
+sort third compare [1,2,3,5,8,9]
+collection g49g5010000 1.75 20100
+recursion 31278400 2343

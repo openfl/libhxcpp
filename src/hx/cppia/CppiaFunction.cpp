@@ -952,32 +952,39 @@ void ScriptCallable::genPass(CppiaCompiler *compiler, bool inMeasure)
    #endif
 }
 
+CppiaFunc ScriptCallable::generate(const JitRunEntryPlan *inEntry)
+{
+   CppiaCompiler *compiler = CppiaCompiler::create(stackSize);
+   if (inEntry)
+      compiler->setRunEntry(inEntry);
+   for(size_t i=0;i<jitLocals.size();i++)
+      compiler->declareLocal(jitLocals[i].stackPos, getJitType(jitLocals[i].type));
+
+   // The first pass measures the code and counts the uses of each local.
+   //  When the most used get registers, a second pass measures the code
+   //  with them in registers
+   genPass(compiler, true);
+   if (compiler->chooseLocalRegisters())
+      genPass(compiler, true);
+
+   compiler->beginGeneration();
+
+   // The last pass does the job
+   genPass(compiler, false);
+
+   CppiaFunc code = compiler->finishGeneration();
+   delete compiler;
+   return code;
+}
+
 void ScriptCallable::compile()
 {
    if (!compiled && body)
    {
-      CppiaCompiler *compiler = CppiaCompiler::create(stackSize);
-      for(size_t i=0;i<jitLocals.size();i++)
-         compiler->declareLocal(jitLocals[i].stackPos, getJitType(jitLocals[i].type));
-
-      // The first pass measures the code and counts the uses of each local.
-      //  When the most used get registers, a second pass measures the code
-      //  with them in registers
-      genPass(compiler, true);
-      if (compiler->chooseLocalRegisters())
-         genPass(compiler, true);
-
-      compiler->beginGeneration();
-
-      // The last pass does the job
-      genPass(compiler, false);
-
-      CppiaFunc code = compiler->finishGeneration();
+      CppiaFunc code = generate(0);
       // Another thread can find the code through compiled as soon as it is set
       ownsCompiled = true;
       setCompiled(code);
-
-      delete compiler;
    }
 }
 
@@ -1808,9 +1815,18 @@ hx::ScriptClosureRunEntry ScriptCallable::makeRunEntry(int inKinds)
          made = false;
    }
 
+   // The function compiled again as the entry, with the arguments taken and the
+   //  result written in its own start and end, so the call is one call of
+   //  compiled code. A native function's code is not the JIT's, and where the
+   //  function cannot be compiled that way, the entry calls the code
    RunEntry *entry = new RunEntry();
    entry->kinds = inKinds;
-   entry->entry = made ? (hx::ScriptClosureRunEntry)CppiaCompiler::genRunEntry(plan) : 0;
+   entry->entry = 0;
+   if (made)
+   {
+      CppiaFunc fused = ownsCompiled ? generate(&plan) : 0;
+      entry->entry = fused ? (hx::ScriptClosureRunEntry)fused : (hx::ScriptClosureRunEntry)CppiaCompiler::genRunEntry(plan);
+   }
    entry->next = runEntries.load(std::memory_order_relaxed);
    runEntries.store(entry, std::memory_order_release);
    return entry->entry;

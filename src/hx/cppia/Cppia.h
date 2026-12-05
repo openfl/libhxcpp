@@ -365,6 +365,8 @@ struct ScriptCallable : public CppiaDynamicExpr
    };
    std::vector<JitLocal>        jitLocals;
    void genPass(CppiaCompiler *compiler, bool inMeasure);
+   // The function's code, or with inEntry, the function as that run entry
+   CppiaFunc generate(const JitRunEntryPlan *inEntry);
 
    // The compiled entries of typed calls from host code, for each kinds code
    //  those calls have used, made from the compiled code on first use. One with
