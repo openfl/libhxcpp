@@ -383,12 +383,27 @@ inline int scriptClosureResultKind(const ::Dynamic &inFunction)
 // code has that checked once, and each call then only puts the arguments and the
 // captured variables in its frame and runs it, through the run's compiled entry
 // where it has one
+#if defined(_MSC_VER)
+#define HX_TYPED_CALL_COLD __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define HX_TYPED_CALL_COLD __attribute__((noinline))
+#else
+#define HX_TYPED_CALL_COLD
+#endif
+
 template<typename TResult, typename... TArgs>
 class TypedCallRun
 {
    ::Dynamic mFunction;
    void *mState[typedCallRunState];
    bool mRun;
+
+   // A call of a run that cannot go straight to compiled code, out of line so that
+   //  host code inlining the run's calls, as Array.sort does, keeps them small
+   HX_TYPED_CALL_COLD TResult callOther(const TArgs &... inArgs)
+   {
+      return callFunction<TResult>(mFunction, inArgs...);
+   }
 
 public:
    explicit TypedCallRun(const ::Dynamic &inFunction) : mFunction(inFunction), mRun(false)
@@ -417,7 +432,7 @@ public:
          return TypedCallResultOf<TResult>::get(result);
       }
       #endif
-      return callFunction<TResult>(mFunction, inArgs...);
+      return callOther(inArgs...);
    }
 };
 
