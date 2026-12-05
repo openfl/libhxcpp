@@ -1,8 +1,8 @@
 // Haxe 4 writes a call through a function value to cppia as a CALL with no
 // result type, so an operator around it saw a Dynamic. A compiler can say each
-// one's result type in the module's __cppia_call_types resource (hxc's
-// -D cppia-call-types): "1 <count> <type id>...", the CALLs in the order it
-// wrote them. The runtime gives each call that type, Int, Float, Bool or String,
+// one's result type in the module's __cppia_call_types resource, as hxc does
+// unless -D no-cppia-call-types: "1 <count> <type id>...", the CALLs in the
+// order it wrote them. The runtime gives each call that type, Int, Float, Bool or String,
 // and the operators around it work on that type, as compiled code's do.
 // A module without the resource, or with one whose count is not its calls', runs
 // as before, and so does one built with it on a runtime that does not know it,
@@ -10,8 +10,9 @@
 // unsafe cast allows, has its result converted to the call's type, as generated
 // C++ converts a Dynamic to the type it is assigned to.
 // The modules are built by Haxe, script.cppia and unsafe.cppia with a
-// placeholder for the resource, which CallTypes fills as hxc would. The same
-// cases run compiled into the host, then as scripts with the JIT off and on, and
+// placeholder for the resource, which CallTypes fills as hxc would. The build
+// passes -D no-cppia-call-types, so that hxc, if it builds them, writes them as
+// Haxe does and keeps the placeholder. The same cases run compiled into the host, then as scripts with the JIT off and on, and
 // print the same lines each time.
 import haxe.io.Bytes;
 import haxe.io.Path;

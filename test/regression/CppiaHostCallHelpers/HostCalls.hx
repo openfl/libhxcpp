@@ -1,7 +1,8 @@
 // Host code that calls function values through libhxcpp's typed helpers, as hxc
-// writes such calls with -D cpp-typed-calls: ::hx::callScript_<arguments><result>,
-// i Int, f Float, b Bool, v no result. The script sees the host's class through
-// an extern, so it has no copy of its own and its calls go to the host's
+// writes such calls in a build that uses libhxcpp:
+// ::hx::callScript_<arguments><result>, i Int, f Float, b Bool, v no result.
+// The script sees the host's class through an extern, so it has no copy of its
+// own and its calls go to the host's
 #if cppia
 extern class HostCalls {
 	public static function i(f:Void->Int):Int;

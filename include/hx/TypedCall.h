@@ -377,7 +377,7 @@ public:
 
 // The calls a compiler writes for a call through a function value whose arguments
 // are each exactly an Int, a Float or a Bool, and whose result is wanted as one of
-// those or not at all (hxc's -D cpp-typed-calls):
+// those or not at all (hxc does in a build with libhxcpp_typed_calls):
 //
 //    ::hx::callScript_<arguments><result>(inFunction, inArgs...)
 //
