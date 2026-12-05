@@ -1617,6 +1617,16 @@ static struct PublishScriptClosure
       hx::gScriptClosureTypedResult = CppiaClosure::typedResult;
       hx::gScriptClosureRunBegin = CppiaClosure::runBegin;
       hx::gScriptClosureRunCall = CppiaClosure::runCall;
+      #ifdef CPPIA_JIT
+      // A run entry starts as hx::ScriptRunEntryHead, which header code reads
+      static_assert(offsetof(ScriptCallable::RunEntry, kinds)==offsetof(hx::ScriptRunEntryHead, kinds) &&
+                    offsetof(ScriptCallable::RunEntry, entry)==offsetof(hx::ScriptRunEntryHead, entry),
+                    "RunEntry must start as ScriptRunEntryHead");
+      hx::gScriptClosureFunctionOffset = (int)((char *)&probe.function - (char *)&probe);
+      hx::gScriptFunctionMatchOffset = (int)offsetof(ScriptCallable, typedCallMatch);
+      hx::gScriptFunctionEntriesOffset = (int)offsetof(ScriptCallable, runEntries);
+      hx::gScriptClosureEntryNotMade = CppiaClosure::typedCallNotMade;
+      #endif
    }
 } sPublishScriptClosure;
 

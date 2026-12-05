@@ -35,6 +35,10 @@ ScriptClosureTypedCall gScriptClosureTypedCall = 0;
 ScriptClosureTypedResult gScriptClosureTypedResult = 0;
 ScriptClosureRunBegin gScriptClosureRunBegin = 0;
 ScriptClosureRunCall gScriptClosureRunCall = 0;
+ScriptClosureEntryNotMade gScriptClosureEntryNotMade = 0;
+int gScriptClosureFunctionOffset = 0;
+int gScriptFunctionMatchOffset = 0;
+int gScriptFunctionEntriesOffset = 0;
 
 
 hx::Class &GetBoolClass() { return __BoolClass; }
