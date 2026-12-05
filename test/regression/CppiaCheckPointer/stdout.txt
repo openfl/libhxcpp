@@ -1,0 +1,251 @@
+compiled code checks its pointers only where that was asked for: true
+interpreted
+null
+field: caught Null Object Reference
+field =: caught Null Object Reference
+field +=: caught Null Object Reference
+field++: caught Null Object Reference
+method: caught Null Object Reference
+method as a value: caught Null Object Reference
+field of a field: caught Null Object Reference
+method of a field: caught Null Object Reference
+interface method: caught Null Object Reference
+enum switch: caught Null Object Reference
+host field: caught Null Object Reference
+host field =: caught Null Object Reference
+host method: caught Null Object Reference
+host method as a value: caught Null Object Reference
+subclass field: caught Null Object Reference
+subclass method: caught Null Object Reference
+subclass host field: caught Null Object Reference
+subclass host method: caught Null Object Reference
+host enum switch: caught Null Object Reference
+Bytes get: caught Null Object Reference
+Bytes length: caught Null Object Reference
+Array<Int> read: caught Null Object Reference
+Array<Int> write: caught Null Object Reference
+Array<Int> ++: caught Null Object Reference
+Array<Int> length: caught Null Object Reference
+Array<Int> push: caught Null Object Reference
+Array<Int> pop: caught Null Object Reference
+Array<Int> for: caught Null Object Reference
+Array<Int> join: caught Null Object Reference
+Array<Int> copy: caught Null Object Reference
+Array<Int> concat: caught Null Object Reference
+Array<Int> map: caught Null Object Reference
+Array<Int> indexOf: caught Null Object Reference
+Array<Int> sort: caught Null Object Reference
+Array<Int> iterator: caught Null Object Reference
+Array<Float> read: caught Null Object Reference
+Array<Float> push: caught Null Object Reference
+Array<String> read: caught Null Object Reference
+Array<String> push: caught Null Object Reference
+Array<Plain> read: caught Null Object Reference
+Array<Plain> push: caught Null Object Reference
+Array<Plain> length: caught Null Object Reference
+Array<Dynamic> read: caught Null Object Reference
+Array<Dynamic> push: caught Null Object Reference
+Array<Dynamic> length: caught Null Object Reference
+Vector read: caught Null Object Reference
+Vector length: caught Null Object Reference
+Map get: caught Null Object Reference
+Map []: caught Null Object Reference
+Map [] =: caught Null Object Reference
+Map for: caught Null Object Reference
+StringMap get: caught Null Object Reference
+StringMap set: caught Null Object Reference
+IntMap exists: caught Null Object Reference
+structure field: caught Null Object Reference
+structure field =: caught Null Object Reference
+Dynamic field: caught Null Object Reference
+Dynamic field =: caught Null Object Reference
+Dynamic method: caught Null Object Reference
+Dynamic index: caught Null Object Reference
+Iterator hasNext: caught Null Object Reference
+value
+field: 7
+field =: 2
+field +=: 4
+field++: 5
+method: 6
+method as a value: 6
+field of a field: 5
+method of a field: 6
+interface method: 3
+enum switch: Two 4
+host field: 7
+host field =: 9
+host method: 10
+host method as a value: 10
+subclass field: 1
+subclass method: 2
+subclass host field: 7
+subclass host method: 8
+host enum switch: Pair 2
+Bytes get: 65
+Bytes length: 1
+Array<Int> read: 1
+Array<Int> write: 5
+Array<Int> ++: 6
+Array<Int> length: 3
+Array<Int> push: 4
+Array<Int> pop: 4
+Array<Int> for: 11
+Array<Int> join: 6,2,3
+Array<Int> copy: [6,2,3]
+Array<Int> concat: [6,2,3,1]
+Array<Int> map: [7,3,4]
+Array<Int> indexOf: 1
+Array<Int> sort: [6,3,2]
+Array<Int> iterator: true
+Array<Float> read: 0.5
+Array<Float> push: 2
+Array<String> read: a
+Array<String> push: 2
+Array<Plain> read: 7
+Array<Plain> push: 2
+Array<Plain> length: 2
+Array<Dynamic> read: 1
+Array<Dynamic> push: 3
+Array<Dynamic> length: 3
+Vector read: 9
+Vector length: 2
+Map get: 1
+Map []: 1
+Map [] =: 2
+Map for: 3
+StringMap get: 1
+StringMap set: 2
+IntMap exists: true
+structure field: 1
+structure field =: 2
+Dynamic field: 7
+Dynamic field =: 2
+Dynamic method: 3
+Dynamic index: 10
+Iterator hasNext: true
+jit
+null
+field: caught Null Object Reference
+field =: caught Null Object Reference
+field +=: caught Null Object Reference
+field++: caught Null Object Reference
+method: caught Null Object Reference
+method as a value: caught Null Object Reference
+field of a field: caught Null Object Reference
+method of a field: caught Null Object Reference
+interface method: caught Null Object Reference
+enum switch: caught Null Object Reference
+host field: caught Null Object Reference
+host field =: caught Null Object Reference
+host method: caught Null Object Reference
+host method as a value: caught Null Object Reference
+subclass field: caught Null Object Reference
+subclass method: caught Null Object Reference
+subclass host field: caught Null Object Reference
+subclass host method: caught Null Object Reference
+host enum switch: caught Null Object Reference
+Bytes get: caught Null Object Reference
+Bytes length: caught Null Object Reference
+Array<Int> read: caught Null Object Reference
+Array<Int> write: caught Null Object Reference
+Array<Int> ++: caught Null Object Reference
+Array<Int> length: caught Null Object Reference
+Array<Int> push: caught Null Object Reference
+Array<Int> pop: caught Null Object Reference
+Array<Int> for: caught Null Object Reference
+Array<Int> join: caught Null Object Reference
+Array<Int> copy: caught Null Object Reference
+Array<Int> concat: caught Null Object Reference
+Array<Int> map: caught Null Object Reference
+Array<Int> indexOf: caught Null Object Reference
+Array<Int> sort: caught Null Object Reference
+Array<Int> iterator: caught Null Object Reference
+Array<Float> read: caught Null Object Reference
+Array<Float> push: caught Null Object Reference
+Array<String> read: caught Null Object Reference
+Array<String> push: caught Null Object Reference
+Array<Plain> read: caught Null Object Reference
+Array<Plain> push: caught Null Object Reference
+Array<Plain> length: caught Null Object Reference
+Array<Dynamic> read: caught Null Object Reference
+Array<Dynamic> push: caught Null Object Reference
+Array<Dynamic> length: caught Null Object Reference
+Vector read: caught Null Object Reference
+Vector length: caught Null Object Reference
+Map get: caught Null Object Reference
+Map []: caught Null Object Reference
+Map [] =: caught Null Object Reference
+Map for: caught Null Object Reference
+StringMap get: caught Null Object Reference
+StringMap set: caught Null Object Reference
+IntMap exists: caught Null Object Reference
+structure field: caught Null Object Reference
+structure field =: caught Null Object Reference
+Dynamic field: caught Null Object Reference
+Dynamic field =: caught Null Object Reference
+Dynamic method: caught Null Object Reference
+Dynamic index: caught Null Object Reference
+Iterator hasNext: caught Null Object Reference
+value
+field: 7
+field =: 2
+field +=: 4
+field++: 5
+method: 6
+method as a value: 6
+field of a field: 5
+method of a field: 6
+interface method: 3
+enum switch: Two 4
+host field: 7
+host field =: 9
+host method: 10
+host method as a value: 10
+subclass field: 1
+subclass method: 2
+subclass host field: 7
+subclass host method: 8
+host enum switch: Pair 2
+Bytes get: 65
+Bytes length: 1
+Array<Int> read: 1
+Array<Int> write: 5
+Array<Int> ++: 6
+Array<Int> length: 3
+Array<Int> push: 4
+Array<Int> pop: 4
+Array<Int> for: 11
+Array<Int> join: 6,2,3
+Array<Int> copy: [6,2,3]
+Array<Int> concat: [6,2,3,1]
+Array<Int> map: [7,3,4]
+Array<Int> indexOf: 1
+Array<Int> sort: [6,3,2]
+Array<Int> iterator: true
+Array<Float> read: 0.5
+Array<Float> push: 2
+Array<String> read: a
+Array<String> push: 2
+Array<Plain> read: 7
+Array<Plain> push: 2
+Array<Plain> length: 2
+Array<Dynamic> read: 1
+Array<Dynamic> push: 3
+Array<Dynamic> length: 3
+Vector read: 9
+Vector length: 2
+Map get: 1
+Map []: 1
+Map [] =: 2
+Map for: 3
+StringMap get: 1
+StringMap set: 2
+IntMap exists: true
+structure field: 1
+structure field =: 2
+Dynamic field: 7
+Dynamic field =: 2
+Dynamic method: 3
+Dynamic index: 10
+Iterator hasNext: true
