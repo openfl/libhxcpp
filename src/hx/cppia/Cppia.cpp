@@ -1248,6 +1248,9 @@ struct CallDynamicFunction : public CppiaExprWithValue
 
 };
 
+// The local inExpr reads, when it is a VarRef, or null. Defined after VarRef
+CppiaStackVar *readLocal(CppiaExpr *inExpr, CppiaModule &inModule);
+
 struct SetExpr : public CppiaExpr
 {
    CppiaExpr *lvalue;
@@ -1264,6 +1267,8 @@ struct SetExpr : public CppiaExpr
    const char *getName() HXCPP_OVERRIDE { return "SetExpr"; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
+      if (CppiaStackVar *local = readLocal(lvalue, inModule))
+         local->writes++;
       lvalue = lvalue->link(inModule);
       value = value->link(inModule);
       CppiaExpr *result = lvalue->makeSetter(op,value);
@@ -3801,8 +3806,12 @@ struct Call : public CppiaDynamicExpr
    //  etInt (a Bool too), etFloat or etString
    ExprType resultType;
    bool resultBool;
+   // The function of every closure the call can be given, when it calls through a
+   //  local declared with a function literal that nothing writes again: the
+   //  literal's. Set by resolveLocalCalls once the module is linked
+   ScriptCallable *knownTarget;
 
-   Call(CppiaStream &stream) : resultTypeId(-1), resultType(etObject), resultBool(false)
+   Call(CppiaStream &stream) : resultTypeId(-1), resultType(etObject), resultBool(false), knownTarget(0)
    {
       // Counted before the expressions inside it, as the CALLs were written
       stream.module->closureCalls.push_back(this);
@@ -3812,7 +3821,7 @@ struct Call : public CppiaDynamicExpr
    }
 
    Call( CppiaExpr *inSrc, int inNameId, CppiaExpr *inObject, Expressions &inArgs ) :
-        CppiaDynamicExpr(inSrc), resultTypeId(-1), resultType(etObject), resultBool(false)
+        CppiaDynamicExpr(inSrc), resultTypeId(-1), resultType(etObject), resultBool(false), knownTarget(0)
    {
       std::swap(args, inArgs);
 
@@ -3846,6 +3855,11 @@ struct Call : public CppiaDynamicExpr
                break;
             default: ;
          }
+      }
+      if (CppiaStackVar *local = readLocal(func, inModule))
+      {
+         CppiaModule::LocalCall call = { local, &knownTarget };
+         inModule.localCalls.push_back(call);
       }
       func = func->link(inModule);
       LinkExpressions(args,inModule);
@@ -4294,7 +4308,20 @@ struct Call : public CppiaDynamicExpr
       std::vector<JumpId> general;
       bool boxResult = resultType==etObject;
       int signature = internCallSignature(resultType==etVoid || boxResult ? argSignature : argSignature + callReturnCode(resultType));
-      genScriptClosureCall(compiler, functionObject, framePos, signature, resultType!=etVoid && !boxResult, general, boxResult);
+      bool returns = resultType!=etVoid && !boxResult;
+      // A call through a local that only ever holds closures of one function is
+      //  checked here, once: its signature is the call's, or the call goes the
+      //  way of any other. That function compiles now, with the function calling
+      //  it, rather than on its first call, so its code is known
+      ScriptCallable *known = knownTarget;
+      if (known && ((returns ? known->callSigFull : known->callSigArgs)!=signature || (boxResult && known->returnType==etVoid)))
+         known = 0;
+      if (known && !known->getCompiled())
+         known->compile();
+      if (known && known->getCompiled())
+         genKnownClosureCall(compiler, functionObject, framePos, known, general, boxResult);
+      else
+         genScriptClosureCall(compiler, functionObject, framePos, signature, returns, general, boxResult);
       compiler->setMaxPointer();
       JumpId called = compiler->jump();
       for(int i=0;i<general.size();i++)
@@ -7417,6 +7444,11 @@ struct VarDecl : public CppiaVoidExpr
    {
       var.link(inModule);
       init = init ? init->link(inModule) : 0;
+      // A declaration writes the variable once, without a value too, which
+      //  makes it null. A function literal makes a closure of that function
+      var.writes++;
+      if (init && var.expressionType==etObject)
+         var.literal = dynamic_cast<ScriptCallable *>(init);
       return this;
    }
 
@@ -8139,6 +8171,12 @@ struct VarRef : public CppiaExpr
       return this;
    }
 };
+
+CppiaStackVar *readLocal(CppiaExpr *inExpr, CppiaModule &inModule)
+{
+   VarRef *ref = dynamic_cast<VarRef *>(inExpr);
+   return ref && inModule.layout ? inModule.layout->findVar(ref->varId) : 0;
+}
 
 
 /*
@@ -9489,6 +9527,8 @@ struct CrementExpr : public CppiaExpr
    const char *getName() HXCPP_OVERRIDE { return "CrementExpr"; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
+      if (CppiaStackVar *local = readLocal(lvalue, inModule))
+         local->writes++;
       lvalue = lvalue->link(inModule);
       CppiaExpr *replace = lvalue->makeCrement( op );
       if (!replace)
@@ -9791,6 +9831,33 @@ void applyCallTypes(CppiaModule &inModule)
             ((Call *)calls[c])->resultTypeId = ids[c];
       return;
    }
+}
+
+// The function literal inVar always holds a closure of: a local declared with
+//  one and never written again, or a closure's copy of such a local that the
+//  closure never writes, as a closure has its own copy of each variable it uses.
+//  Null for any other: an argument, a variable declared otherwise or written
+//  again, a loop's or a catch's variable
+static ScriptCallable *literalOf(CppiaStackVar *inVar)
+{
+   while(inVar && inVar->captured)
+   {
+      if (inVar->writes!=0)
+         return 0;
+      inVar = inVar->captured;
+   }
+   return inVar && inVar->writes==1 ? inVar->literal : 0;
+}
+
+void resolveLocalCalls(CppiaModule &inModule)
+{
+   std::vector<CppiaModule::LocalCall> calls;
+   calls.swap(inModule.localCalls);
+   // The debugger can write any local
+   #if !defined(HXCPP_DEBUGGER) && !defined(HXCPP_STACK_SCRIPTABLE)
+   for(size_t c=0;c<calls.size();c++)
+      *calls[c].target = literalOf(calls[c].var);
+   #endif
 }
 
 CppiaExpr *createCppiaExpr(CppiaStream &stream)

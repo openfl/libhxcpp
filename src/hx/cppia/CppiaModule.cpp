@@ -939,6 +939,7 @@ CppiaLoadedModule LoadCppia(const unsigned char *inData, int inDataLength)
          applyCallTypes(cppia);
          DBGLOG("Link...\n");
          cppia.link();
+         resolveLocalCalls(cppia);
       }
       catch(const char *errorString)
       {

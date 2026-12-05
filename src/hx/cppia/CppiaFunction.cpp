@@ -1903,6 +1903,39 @@ void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int 
       compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
    }
 }
+
+void genKnownClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
+                         ScriptCallable *inFunction, std::vector<JumpId> &outGeneral,
+                         bool inBoxResult)
+{
+   JitReg closure = sJitTemp1;
+   compiler->move(closure.as(jtPointer), inClosure);
+
+   // The function's frame, at inFramePos in this one and already in ctx->frame,
+   //  must fit before its own check of the stack
+   compiler->add(sJitTemp0.as(jtPointer), sJitCtxFrame, JitVal(inFunction->stackSize));
+   outGeneral.push_back( compiler->compare(cmpP_GREATER, sJitTemp0.as(jtPointer),
+                            sJitCtx.star(jtPointer, offsetof(CppiaCtx,stackEnd))) );
+
+   // What enterFrame writes: this, then each capture by its moves, a word and
+   //  then the 4 bytes past the words at a time, from the closure to the frame
+   int captures = (int)sizeof(CppiaClosure);
+   compiler->move(JitFramePos(inFramePos, jtPointer), closure.star(jtPointer, captures));
+   const ScriptCallable::JitCaptureMove *move = inFunction->jitCaptureMoveList;
+   for(int part=0; part<2; part++, move++)
+   {
+      JitType type = part==0 ? jtPointer : jtInt;
+      for(; move->stackPos!=-1; move++)
+         compiler->move(JitFramePos(inFramePos + move->stackPos, type), closure.star(type, captures + move->capturePos));
+   }
+
+   compiler->call(JitVal((void *)inFunction->getCompiled()), sJitCtx);
+   if (inBoxResult)
+   {
+      compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
+      compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
+   }
+}
 #endif
 
 
