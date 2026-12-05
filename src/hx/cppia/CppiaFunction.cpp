@@ -1283,8 +1283,40 @@ public:
    //  the captured variables after them, and its code called. That is all this does,
    //  with the captures copied and the result written in line, since a host calls
    //  back this way once for every event or element; anything else goes to
-   //  typedCallGeneral
+   //  typedCallGeneral. The usual call, of a function that has an entry for these
+   //  kinds, goes straight to the entry and needs nothing else, so it is kept apart
+   //  from the rest, which makes it save no registers and keep no frame of its own
    static void typedCall(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      #ifdef CPPIA_JIT
+      // An entry exists only for a compiled function, and the first is the one made
+      //  first, which a host calling back one closure keeps using
+      ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+      if (function->typedCallMatch==inMatch)
+      {
+         ScriptCallable::RunEntry *first = function->runEntries.load(std::memory_order_acquire);
+         if (first && first->kinds==inKinds && first->entry)
+         {
+            int made = first->entry(CppiaCtx::getCurrent(), inClosure, inArgs, outResult);
+            if (made!=0)
+               typedCallNotMade(made, inClosure, inKinds, inArgs, outResult);
+            return;
+         }
+      }
+      #endif
+      typedCallOther(inClosure, inMatch, inKinds, inArgs, outResult);
+   }
+
+   // An entry that did not make the call: one that threw, or found the stack too
+   //  deep, which the general way grows
+   static CPPIA_NOINLINE void typedCallNotMade(int inMade, hx::Object *inClosure, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      if (inMade==2)
+         throwPending(CppiaCtx::getCurrent());
+      typedCallGeneral((CppiaClosure *)inClosure, inKinds, inArgs, outResult);
+   }
+
+   static CPPIA_NOINLINE void typedCallOther(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
    {
       CppiaClosure *closure = (CppiaClosure *)inClosure;
 
