@@ -3365,6 +3365,7 @@ struct FieldByName : public CppiaDynamicExpr
       if (object)
       {
          object->genCode(compiler, objTemp, etObject);
+         genNullReferenceExceptionCheck(compiler, objTemp);
          objSrc = objTemp;
       }
       else if (staticClass.mPtr)
@@ -5912,6 +5913,7 @@ struct VirtualArrayLength : public CppiaIntExpr
    void genCode(CppiaCompiler *compiler, const JitVal &inDest,ExprType destType) HXCPP_OVERRIDE
    {
       thisExpr->genCode(compiler,sJitTemp0,etObject);
+      genNullReferenceExceptionCheck(compiler, sJitTemp0);
       compiler->callNative((void *)getLen, sJitTemp0.as(jtPointer));
       compiler->convertReturnReg(etInt, inDest, destType);
    }
@@ -6842,6 +6844,7 @@ struct DynamicArrayI : public CppiaDynamicExpr
    {
       JitTemp obj(compiler,jtPointer);
       object->genCode(compiler, obj, etObject);
+      genNullReferenceExceptionCheck(compiler, obj);
 
       if (crement==coNone && assign==aoNone)
       {

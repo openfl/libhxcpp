@@ -1,0 +1,102 @@
+interpreted
+null
+length: caught Null Object Reference
+field = Int: caught Null Object Reference
+field = Float: caught Null Object Reference
+field = String: caught Null Object Reference
+field = Bool: caught Null Object Reference
+field = object: caught Null Object Reference
+used field = Int: caught Null Object Reference
+field++: caught Null Object Reference
+used field++: caught Null Object Reference
+used --field: caught Null Object Reference
+field += Int: caught Null Object Reference
+used field += String: caught Null Object Reference
+field *= Float: caught Null Object Reference
+field &= Int: caught Null Object Reference
+structure field = Int: caught Null Object Reference
+structure field = String: caught Null Object Reference
+structure field++: caught Null Object Reference
+structure field += Int: caught Null Object Reference
+index: caught Null Object Reference
+index = Int: caught Null Object Reference
+index++: caught Null Object Reference
+used index++: caught Null Object Reference
+index += Int: caught Null Object Reference
+index *= Float: caught Null Object Reference
+value
+length: 2
+field = Int: 3
+field = Float: 1.5
+field = String: a
+field = Bool: true
+field = object: [7]
+used field = Int: 4
+field++: 5
+used field++: 5
+used --field: 5
+field += Int: 7
+used field += String: a!
+field *= Float: 3
+field &= Int: 5
+structure field = Int: 5
+structure field = String: b
+structure field++: 6
+structure field += Int: 8
+index: 10
+index = Int: 3
+index++: 4
+used index++: 4
+index += Int: 7
+index *= Float: 10.5
+jit
+null
+length: caught Null Object Reference
+field = Int: caught Null Object Reference
+field = Float: caught Null Object Reference
+field = String: caught Null Object Reference
+field = Bool: caught Null Object Reference
+field = object: caught Null Object Reference
+used field = Int: caught Null Object Reference
+field++: caught Null Object Reference
+used field++: caught Null Object Reference
+used --field: caught Null Object Reference
+field += Int: caught Null Object Reference
+used field += String: caught Null Object Reference
+field *= Float: caught Null Object Reference
+field &= Int: caught Null Object Reference
+structure field = Int: caught Null Object Reference
+structure field = String: caught Null Object Reference
+structure field++: caught Null Object Reference
+structure field += Int: caught Null Object Reference
+index: caught Null Object Reference
+index = Int: caught Null Object Reference
+index++: caught Null Object Reference
+used index++: caught Null Object Reference
+index += Int: caught Null Object Reference
+index *= Float: caught Null Object Reference
+value
+length: 2
+field = Int: 3
+field = Float: 1.5
+field = String: a
+field = Bool: true
+field = object: [7]
+used field = Int: 4
+field++: 5
+used field++: 5
+used --field: 5
+field += Int: 7
+used field += String: a!
+field *= Float: 3
+field &= Int: 5
+structure field = Int: 5
+structure field = String: b
+structure field++: 6
+structure field += Int: 8
+index: 10
+index = Int: 3
+index++: 4
+used index++: 4
+index += Int: 7
+index *= Float: 10.5
