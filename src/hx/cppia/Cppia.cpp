@@ -9377,7 +9377,19 @@ struct OpMod : public BinOp
       }
       else if (left->getType()==etInt && right->getType()==etInt)
       {
-         
+         // A constant divisor other than 0 and -1, as in i % 1000, needs neither the
+         //  check below nor the temporaries: the dividend goes straight into the
+         //  register the division takes it in, and the divisor in as an immediate
+         int divisor = 0;
+         if (right->getConstantInt(divisor) && divisor!=0 && divisor!=-1)
+         {
+            left->genCode(compiler, sJitTemp0, etInt);
+            compiler->move(sJitTemp1.as(jtInt), divisor);
+            compiler->divmod();
+            compiler->convert(sJitTemp1, etInt, inDest, destType);
+            return;
+         }
+
          // Integer modulo with a real division instead of two int->double
          // conversions plus a native fmod call.  Divisors 0 and -1 bail to
          // the double path (division traps: by zero, and INT_MIN % -1).
