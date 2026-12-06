@@ -56,6 +56,8 @@ enum JitPosition
    jposPointerVal,
    jposIntVal,
    //jposFloatVal,
+   // Memory at the address in pVal
+   jposAbsolute,
 };
 
 enum JitType
@@ -202,6 +204,15 @@ struct JitThisPos : public JitVal
    JitThisPos(int inOffset, JitType inType=jtPointer) : JitVal(inType, inOffset, jposThis, sThisReg) { }
 };
 
+// A value at a fixed address, such as a constant's, read in place
+struct JitAbsolutePos : public JitVal
+{
+   JitAbsolutePos(const void *inAddress, JitType inType) : JitVal(inType, 0, jposAbsolute)
+   {
+      pVal = (void *)inAddress;
+   }
+};
+
 
 enum JitCompare
 {
@@ -303,6 +314,47 @@ typedef void (*OnReturnFunc)(class CppiaCompiler *inCompiler, int stackSize);
 
 typedef std::vector<JumpId> ThrowList;
 
+// What a compiled entry for typed calls from host code (hx::ScriptClosureRunEntry)
+//  does for one function and one set of argument and result kinds: what the typed
+//  call does in C++, with every position known
+struct JitRunEntryPlan
+{
+   // A copy of size bytes, from an offset in the closure to one in the frame
+   struct Copy
+   {
+      int from;
+      int to;
+      int size;
+   };
+   enum ResultHow
+   {
+      resultNone,
+      resultInt,
+      // An Int that is 1 for any value but 0, as an int or as a bool
+      resultIntOfBool,
+      resultBoolOfInt,
+      // resultSize bytes as they are
+      resultCopy,
+      // Boxed by boxResult(function, the frame), which gives the object
+      resultBox,
+   };
+
+   CppiaFunc code;
+   int stackSize;
+   // The kinds of the arguments, hx::TypedCallKind values, and where each goes
+   std::vector<int> argKinds;
+   std::vector<int> argPos;
+   // Where the pointer goes for the call: past the arguments
+   int argsEnd;
+   // this, which goes to the frame's first slot, and the captured variables
+   int thisFrom;
+   std::vector<Copy> captures;
+   ResultHow resultHow;
+   int resultSize;
+   void *boxResult;
+   void *function;
+};
+
 
 class CppiaCompiler
 {
@@ -311,6 +363,9 @@ public:
    virtual ~CppiaCompiler() { }
 
    static void freeCompiled(CppiaFunc inFunc);
+   // The entry of inPlan, an hx::ScriptClosureRunEntry, or null where the JIT
+   //  cannot make it. freeCompiled frees it
+   static void *genRunEntry(const JitRunEntryPlan &inPlan);
    // Whether the JIT can get executable memory here, found once by trying
    static bool canRun();
    // Says once, when the JIT is enabled but cannot run, that scripts are interpreted
@@ -329,6 +384,25 @@ public:
 
    virtual JitVal  addLocal(const char *inName, JitType inType) = 0;
    virtual JitVal functionArg(int inIndex) = 0;
+
+   // A function's own Int or Float local, at inStackPos in its frame, that can
+   //  live in a saved register instead, declared before the first pass
+   virtual void declareLocal(int inStackPos, JitType inType) = 0;
+   // Where the local at inStackPos is: its frame slot, or the register it was
+   //  given. The first pass counts each use, inWrite when the code writes it
+   virtual JitVal local(int inStackPos, JitType inType, bool inWrite=false) = 0;
+   // How many times the code generated so far writes the local at inStackPos
+   virtual int  localWrites(int inStackPos) = 0;
+   // How many times it writes any local of the function
+   virtual int  localWrites() = 0;
+   // Whether this is the first pass, which counts the uses of the locals
+   virtual bool countingLocals() = 0;
+   // The uses in a loop weigh more
+   virtual void beginLoop() = 0;
+   virtual void endLoop() = 0;
+   // After the first pass, gives registers to the locals used most. When it
+   //  gives any, the code is measured again as it will be generated
+   virtual bool chooseLocalRegisters() = 0;
 
    
    virtual void convert(const JitVal &inSrc, ExprType inSrcType, const JitVal &inTarget, ExprType inToType, bool asBool=false) = 0;
@@ -405,6 +479,10 @@ public:
    virtual void callNative(void *func, const JitVal &inArg0)=0;
    virtual void callNative(void *func, const JitVal &inArg0, const JitVal &inArg1)=0;
    virtual void callNative(void *func, const JitVal &inArg0, const JitVal &inArg1, const JitVal &inArg2)=0;
+   // Calls func with its arguments already in place, the integer and pointer ones
+   //  in SLJIT_R0 on and the floating ones in SLJIT_FR0 on, of the sljit types
+   //  inArgTypes names. The result is in sJitReturnReg, or sJitTempF0 for a Float
+   virtual void callNativeArgs(void *func, int inArgTypes, int inIntArgs, int inFloatArgs)=0;
 
 
 };
@@ -499,6 +577,13 @@ struct AutoFramePos
 
 // objVal - should not be sJitTemp1
 void genWriteBarrier(CppiaCompiler *compiler, JitReg objVal, JitVal valuePtr);
+
+// The vtables of the Int and Float boxes and the offsets of their values, set
+//  before main by Dynamic.cpp. Only those two classes have them
+extern void *gIntBoxVTable;
+extern void *gFloatBoxVTable;
+extern int gIntBoxValueOffset;
+extern int gFloatBoxValueOffset;
 
 
 }

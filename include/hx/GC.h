@@ -445,6 +445,20 @@ public:
    // These allocate the function using the garbage-collected malloc
    inline static void *alloc(ImmixAllocator *alloc, size_t inSize, bool inContainer, const char *inName )
    {
+      return allocInline(alloc, inSize, inContainer, inName);
+   }
+
+   // alloc, always in line, for the runtime's own allocations that are made most,
+   //  such as the box of an Int or a Float, which a compiler left calls deep otherwise
+   #if defined(_MSC_VER)
+   __forceinline
+   #elif defined(__GNUC__) || defined(__clang__)
+   inline __attribute__((always_inline))
+   #else
+   inline
+   #endif
+   static void *allocInline(ImmixAllocator *alloc, size_t inSize, bool inContainer, const char *inName )
+   {
       if (inSize > IMMIX_MAX_BLOCK_OBJECT_SIZE)
          return InternalNew(inSize, inContainer);
 

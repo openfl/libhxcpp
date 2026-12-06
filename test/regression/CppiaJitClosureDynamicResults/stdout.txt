@@ -1,0 +1,18 @@
+-- compiled
+as values [0,7,0,true,s0,3,null,0,3,100007,0.5,false,s1,4,null,3,6,200007,1,true,s2,5,null,6,9,300007,1.5,false,s3,6,3,9,12,400007,2,true,s4,7,4,12]
+kinds [TInt,TFloat,TBool,TClass(String)]
+as operands 15960 499750 4445
+converted 147
+fib 6765
+-- script, JIT off
+as values [0,7,0,true,s0,3,null,0,3,100007,0.5,false,s1,4,null,3,6,200007,1,true,s2,5,null,6,9,300007,1.5,false,s3,6,3,9,12,400007,2,true,s4,7,4,12]
+kinds [TInt,TFloat,TBool,TClass(String)]
+as operands 15960 499750 4445
+converted 147
+fib 6765
+-- script, JIT on
+as values [0,7,0,true,s0,3,null,0,3,100007,0.5,false,s1,4,null,3,6,200007,1,true,s2,5,null,6,9,300007,1.5,false,s3,6,3,9,12,400007,2,true,s4,7,4,12]
+kinds [TInt,TFloat,TBool,TClass(String)]
+as operands 15960 499750 4445
+converted 147
+fib 6765

@@ -310,6 +310,25 @@ public:
    int maxFTempCount;
    int maxLocalSize;
 
+   // The locals that may live in registers, and how much the code uses each
+   struct LocalSlot
+   {
+      int     stackPos;
+      JitType type;
+      int     weight;
+      int     writes;
+      int     reg;
+   };
+   std::vector<LocalSlot> localSlots;
+   bool countingUses;
+   int  loopDepth;
+   // How many writes of any local the code so far makes
+   int  allLocalWrites;
+   // Saved registers past this, the frame and the context, and saved float
+   //  registers, that hold locals
+   int  localRegs;
+   int  localFRegs;
+
 
 
    CppiaJitCompiler(int inFrameSize)
@@ -317,6 +336,11 @@ public:
       maxTempCount = 0;
       maxFTempCount = 0;
       maxLocalSize = 0;
+      countingUses = true;
+      loopDepth = 0;
+      allLocalWrites = 0;
+      localRegs = 0;
+      localFRegs = 0;
       localSize = 0;
       compiler = 0;
       usesFrame = false;
@@ -374,29 +398,60 @@ public:
    }
 
 
+   // The scratch registers the code uses, which include those the arguments of
+   //  its native calls go in. sljit keeps the shadow space a call wants on
+   //  64-bit Windows in every frame itself
+   int scratchCount()
+   {
+      return std::max(maxTempCount,1);
+   }
+
+   // Saved registers for locals, past the context, frame and this, the scratch
+   //  registers leave. On 32-bit x86 those past the first three are kept in
+   //  memory by sljit, so frame slots are as good
+   int freeLocalRegs()
+   {
+      #if (defined SLJIT_CONFIG_X86_32 && SLJIT_CONFIG_X86_32)
+      return 0;
+      #else
+      int saveds = std::min( (int)SLJIT_NUMBER_OF_SAVED_REGISTERS, (int)SLJIT_NUMBER_OF_REGISTERS - scratchCount() );
+      return std::max(saveds - 3, 0);
+      #endif
+   }
+
+   // Saved float registers for locals, none where the calling convention
+   //  saves no float register, as on x86-64 outside Windows
+   int freeLocalFRegs()
+   {
+      #if (defined SLJIT_CONFIG_X86_32 && SLJIT_CONFIG_X86_32)
+      return 0;
+      #else
+      int fsaveds = std::min( (int)SLJIT_NUMBER_OF_SAVED_FLOAT_REGISTERS, (int)SLJIT_NUMBER_OF_FLOAT_REGISTERS - maxFTempCount );
+      return std::max(fsaveds, 0);
+      #endif
+   }
+
    void beginGeneration() HXCPP_OVERRIDE
    {
+      // The second measure can need more scratch registers than the first,
+      //  and so leave too few saved registers for the locals: they stay in the
+      //  frame then, as the first pass measured them
+      if (localRegs>freeLocalRegs() || localFRegs>freeLocalFRegs())
+         clearLocalRegisters();
+      countingUses = false;
+
       compiler = sljit_create_compiler(NULL);
 
       int options = 0;
-      // S0 is the context, the function's one argument
-      int saveds = 1;
-      if (usesFrame && saveds<2)
-         saveds = 2;
-      if (usesThis && saveds<3)
-      {
+      // S0 is the context, the function's one argument, S1 the frame and S2
+      //  this, then the locals in registers. This is read from the frame
+      if (usesThis)
          usesFrame = true;
-         saveds = 3;
-      }
-      saveds = 3;
-      #ifdef HXCPP_M64
-      // Add shadow space for native calls
-      int scratches = std::max(maxTempCount + (makesNativeCalls?4:0) ,1);
-      #else
-      int scratches = std::max(maxTempCount,1);
-      #endif
+      int saveds = 3 + localRegs;
+      int scratches = scratchCount();
 
-      sljit_emit_enter(compiler, options, SLJIT_ARGS1V(P), scratches | SLJIT_ENTER_FLOAT(maxFTempCount), saveds, maxLocalSize);
+      sljit_emit_enter(compiler, options, SLJIT_ARGS1V(P), scratches | SLJIT_ENTER_FLOAT(maxFTempCount),
+                       saveds | SLJIT_ENTER_FLOAT(localFRegs), maxLocalSize);
       usesCtx = true;
 
       if (usesFrame)
@@ -410,6 +465,7 @@ public:
          move( sJitThis, JitFramePos(0) );
 
       frameSize = baseFrameSize;
+      localSize = 0;
       uncaught.setSize(0);
       catching = 0;
 
@@ -669,6 +725,134 @@ public:
    }
 
 
+   static bool slotBefore(const LocalSlot &inSlot, int inStackPos)
+   {
+      return inSlot.stackPos<inStackPos;
+   }
+
+   // The slots are kept in the order of their frame positions
+   LocalSlot *findLocal(int inStackPos)
+   {
+      std::vector<LocalSlot>::iterator i = std::lower_bound(localSlots.begin(), localSlots.end(), inStackPos, slotBefore);
+      if (i!=localSlots.end() && i->stackPos==inStackPos)
+         return &*i;
+      return 0;
+   }
+
+   void declareLocal(int inStackPos, JitType inType) HXCPP_OVERRIDE
+   {
+      std::vector<LocalSlot>::iterator i = std::lower_bound(localSlots.begin(), localSlots.end(), inStackPos, slotBefore);
+      if (i!=localSlots.end() && i->stackPos==inStackPos)
+         return;
+      LocalSlot slot = { inStackPos, inType, 0, 0, 0 };
+      localSlots.insert(i, slot);
+   }
+
+   JitVal local(int inStackPos, JitType inType, bool inWrite) HXCPP_OVERRIDE
+   {
+      if (inWrite)
+         allLocalWrites++;
+      LocalSlot *slot = findLocal(inStackPos);
+      if (slot)
+      {
+         if (countingUses)
+         {
+            // A use in a loop counts as eight outside it, and so on, to three deep
+            int weight = 1;
+            for(int d=0; d<loopDepth && d<3; d++)
+               weight *= 8;
+            slot->weight += weight;
+         }
+         if (inWrite)
+            slot->writes++;
+         if (slot->reg)
+         {
+            if (inType!=slot->type)
+               setError("Local register used as another type");
+            return JitReg(slot->reg, inType);
+         }
+      }
+      return JitFramePos(inStackPos, inType);
+   }
+
+   int localWrites(int inStackPos) HXCPP_OVERRIDE
+   {
+      LocalSlot *slot = findLocal(inStackPos);
+      return slot ? slot->writes : 0;
+   }
+
+   int localWrites() HXCPP_OVERRIDE
+   {
+      return allLocalWrites;
+   }
+
+   bool countingLocals() HXCPP_OVERRIDE
+   {
+      return countingUses;
+   }
+
+   void beginLoop() HXCPP_OVERRIDE { loopDepth++; }
+   void endLoop() HXCPP_OVERRIDE { loopDepth--; }
+
+   void clearLocalRegisters()
+   {
+      for(size_t i=0;i<localSlots.size();i++)
+         localSlots[i].reg = 0;
+      localRegs = 0;
+      localFRegs = 0;
+   }
+
+   static bool heavierSlot(const LocalSlot &a, const LocalSlot &b)
+   {
+      if (a.weight!=b.weight)
+         return a.weight>b.weight;
+      return a.stackPos<b.stackPos;
+   }
+
+   bool chooseLocalRegisters() HXCPP_OVERRIDE
+   {
+      countingUses = false;
+      clearLocalRegisters();
+
+      // A register costs a save and a restore on each call, so a local is
+      //  given one only for a few uses, or any in a loop
+      const int minWeight = 3;
+      int intFree = freeLocalRegs();
+      int floatFree = freeLocalFRegs();
+
+      std::vector<LocalSlot> byWeight(localSlots);
+      std::sort(byWeight.begin(), byWeight.end(), heavierSlot);
+      for(size_t i=0;i<byWeight.size();i++)
+      {
+         if (byWeight[i].weight<minWeight)
+            break;
+         LocalSlot *slot = findLocal(byWeight[i].stackPos);
+         if (slot->type==jtFloat)
+         {
+            if (localFRegs<floatFree)
+               slot->reg = SLJIT_FS(localFRegs++);
+         }
+         else if (localRegs<intFree)
+            slot->reg = SLJIT_S(3 + localRegs++);
+      }
+
+      if (!localRegs && !localFRegs)
+         return false;
+
+      // The next pass measures again from the start
+      frameSize = baseFrameSize;
+      localSize = 0;
+      loopDepth = 0;
+      continuePos = 0;
+      catching = 0;
+      uncaught.setSize(0);
+      allBreaks.setSize(0);
+      for(size_t i=0;i<localSlots.size();i++)
+         localSlots[i].writes = 0;
+      return true;
+   }
+
+
 
    void emit_op1(sljit_s32 op, const JitVal &inArg0, const JitVal &inArg1)
    {
@@ -736,7 +920,8 @@ public:
          case jposRegister:
             if (inVal.type==jtFloat || inVal.type==jtFloat32)
             {
-               if (inVal.reg0>=maxFTempCount)
+               // A local's saved float register is not a scratch one
+               if (inVal.reg0>=maxFTempCount && inVal.reg0<=SLJIT_NUMBER_OF_FLOAT_REGISTERS - localFRegs)
                   maxFTempCount = inVal.reg0+1;
             }
             else if (inVal.reg0<=3 && inVal.reg0>=maxTempCount)
@@ -780,6 +965,9 @@ public:
          //case jposFloatVal:
             return SLJIT_IMM;
 
+         case jposAbsolute:
+            return SLJIT_MEM0();
+
 
          case jposDontCare:
             setError("No position specification");
@@ -798,6 +986,7 @@ public:
       switch(inVal.position)
       {
          case jposPointerVal:
+         case jposAbsolute:
             return (sljit_sw)inVal.pVal;
 
          case jposIntVal:
@@ -940,6 +1129,29 @@ public:
       }
    }
 
+   // Whether inVal is memory found through a scratch register, which code that
+   //  works in the scratch registers would overwrite before storing to it
+   static bool throughScratch(const JitVal &inVal)
+   {
+      if (inVal.position!=jposStar && inVal.position!=jposStarReg)
+         return false;
+      if (inVal.reg0==SLJIT_R0 || inVal.reg0==SLJIT_R1 || inVal.reg0==SLJIT_R2)
+         return true;
+      return inVal.position==jposStarReg &&
+             (inVal.reg1==SLJIT_R0 || inVal.reg1==SLJIT_R1 || inVal.reg1==SLJIT_R2);
+   }
+
+   // Loads the object at inSrc into sJitTemp0 and falls through when it is an Int
+   //  box. outNull jumps when it is null, and outNotInt when it is any other
+   //  object, its vtable then in sJitTemp1
+   void genIntBoxCheck(const JitVal &inSrc, JumpId &outNull, JumpId &outNotInt)
+   {
+      move(sJitTemp0.as(jtPointer), inSrc.as(jtPointer));
+      outNull = compare(cmpP_ZERO, sJitTemp0.as(jtPointer), (void *)0, 0);
+      move(sJitTemp1.as(jtPointer), sJitTemp0.star(jtPointer));
+      outNotInt = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gIntBoxVTable), 0);
+   }
+
 
    void convert(const JitVal &inSrc, ExprType inSrcType, const JitVal &inTarget, ExprType inToType, bool asBool=false) HXCPP_OVERRIDE
    {
@@ -1064,7 +1276,27 @@ public:
             case etObject:
                {
                   JitVal src = inSrc.as(jtPointer);
-                  if (inSrc.uses(SLJIT_R1))
+                  JumpId done[2] = { 0, 0 };
+                  JumpId isNull = 0;
+                  JumpId notFloat = 0;
+                  bool inLine = !throughScratch(inTarget);
+                  // An Int or a Float box gives its value in line, as __ToDouble
+                  //  does. Null and other objects take objToFloat
+                  if (inLine)
+                  {
+                     JumpId notInt = 0;
+                     genIntBoxCheck(inSrc, isNull, notInt);
+                     emit_fop1(SLJIT_CONV_F64_FROM_S32, inTarget.as(jtFloat), sJitTemp0.star(jtInt, gIntBoxValueOffset));
+                     done[0] = jump();
+                     comeFrom(notInt);
+                     notFloat = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable), 0);
+                     move(inTarget.as(jtFloat), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+                     done[1] = jump();
+                     comeFrom(isNull);
+                     comeFrom(notFloat);
+                     src = sJitTemp0.as(jtPointer);
+                  }
+                  else if (inSrc.uses(SLJIT_R1))
                   {
                      move(sJitArg0.as(jtPointer), src);
                      src = sJitArg0.as(jtPointer);
@@ -1081,6 +1313,12 @@ public:
                      makeAddress(sJitTemp1,temp);
                      callNative( (void *)objToFloat, src, sJitTemp1.as(jtPointer) );
                      move(inTarget,temp);
+                  }
+
+                  if (inLine)
+                  {
+                     comeFrom(done[0]);
+                     comeFrom(done[1]);
                   }
                }
                break;
@@ -1102,8 +1340,31 @@ public:
                break;
 
             case etObject:
-               callNative( (void *)objToInt, inSrc.as(jtPointer));
-               move(inTarget.as(jtInt), sJitReturnReg );
+               if (!throughScratch(inTarget))
+               {
+                  // An Int or a Float box gives its value in line, as __ToInt
+                  //  does. Null and other objects take objToInt
+                  JumpId isNull = 0;
+                  JumpId notInt = 0;
+                  genIntBoxCheck(inSrc, isNull, notInt);
+                  move(inTarget.as(jtInt), sJitTemp0.star(jtInt, gIntBoxValueOffset));
+                  JumpId doneInt = jump();
+                  comeFrom(notInt);
+                  JumpId notFloat = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable), 0);
+                  emit_fop1(SLJIT_CONV_S32_FROM_F64, inTarget.as(jtInt), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+                  JumpId doneFloat = jump();
+                  comeFrom(isNull);
+                  comeFrom(notFloat);
+                  callNative( (void *)objToInt, sJitTemp0.as(jtPointer));
+                  move(inTarget.as(jtInt), sJitReturnReg );
+                  comeFrom(doneInt);
+                  comeFrom(doneFloat);
+               }
+               else
+               {
+                  callNative( (void *)objToInt, inSrc.as(jtPointer));
+                  move(inTarget.as(jtInt), sJitReturnReg );
+               }
                break;
 
             default:
@@ -1165,9 +1426,17 @@ public:
             jumpDone.push_back( jump() );
 
             comeFrom(notInt);
-            // Not Int/Float ...
+            // Not Int/Float ... The helper writes through a pointer, so a
+            //  register gets the value from a temporary
             add( sJitArg0, sJitTemp0.as(jtPointer), inOffset );
-            callNative( (void *)variantToFloat, sJitArg0, inDest.as(jtFloat) );
+            if (isMemoryVal(inDest))
+               callNative( (void *)variantToFloat, sJitArg0, inDest.as(jtFloat) );
+            else
+            {
+               JitTemp temp(this,jtFloat);
+               callNative( (void *)variantToFloat, sJitArg0, temp );
+               move( inDest.as(jtFloat), temp );
+            }
             jumpDone.push_back( jump() );
 
             comeFrom(isFloat);
@@ -1435,6 +1704,22 @@ public:
       emit_icall(SLJIT_ARGS1(W, P), t, getData(func));
    }
 
+   void callNativeArgs(void *func, int inArgTypes, int inIntArgs, int inFloatArgs) HXCPP_OVERRIDE
+   {
+      makesNativeCalls = true;
+      if (maxTempCount<inIntArgs)
+         maxTempCount = inIntArgs;
+      if (maxTempCount<1)
+         maxTempCount = 1;
+      int floats = inFloatArgs;
+      if ((inArgTypes & ((1<<SLJIT_ARG_SHIFT)-1))==SLJIT_ARG_TYPE_F64 && floats<1)
+         floats = 1;
+      if (maxFTempCount<floats)
+         maxFTempCount = floats;
+      if (compiler)
+         emit_call_native(func, inArgTypes);
+   }
+
    void callNative(void *func) HXCPP_OVERRIDE
    {
       makesNativeCalls = true;
@@ -1458,7 +1743,9 @@ public:
             add( sJitArg0, inArg0.getReg().as(jtPointer), inArg0.offset);
          else
          {
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg0 );
             add(sJitArg0, temp.getReg().as(jtPointer), temp.offset);
@@ -1492,7 +1779,9 @@ public:
                setError("Passing string value in register error");
             }
 
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg0 );
             add(sJitArg0, temp.getReg().as(jtPointer), temp.offset);
@@ -1515,7 +1804,9 @@ public:
             {
                setError("Passing string value in register error");
             }
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg1 );
             add(sJitArg1, temp.getReg().as(jtPointer), temp.offset);
@@ -1552,7 +1843,9 @@ public:
                setError("Passing string value in register error");
             }
 
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg0 );
             add(sJitArg0, temp.getReg().as(jtPointer), temp.offset);
@@ -1573,7 +1866,9 @@ public:
             {
                setError("Passing string value in register error");
             }
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg1 );
             add(sJitArg1, temp.getReg().as(jtPointer), temp.offset);
@@ -1594,7 +1889,9 @@ public:
             {
                setError("Passing string value in register error");
             }
-            restoreLocal = localSize;
+            // Each temporary is freed after the call, from the first
+            if (restoreLocal<0)
+               restoreLocal = localSize;
             JitLocalPos temp(allocTemp(jtFloat),jtFloat);
             move( temp, inArg2 );
             add(sJitArg2, temp.getReg().as(jtPointer), temp.offset);
@@ -1652,6 +1949,137 @@ void CppiaCompiler::freeCompiled(CppiaFunc inFunc)
    // The allocator keeps its free list inside the executable chunks
    JitWritable writable;
    sljit_free_code((void *)inFunc, NULL);
+}
+
+// inSize bytes from inFrom+inFromOffset to inTo+inToOffset, a word at a time and
+//  then the 4 bytes past the words, through R0. Captures and frame slots can sit
+//  at any multiple of 4
+static void genRunEntryCopy(struct sljit_compiler *c, sljit_s32 inFrom, sljit_sw inFromOffset,
+                            sljit_s32 inTo, sljit_sw inToOffset, int inSize)
+{
+   int done = 0;
+   for(; done+(int)sizeof(sljit_sw)<=inSize; done+=(int)sizeof(sljit_sw))
+   {
+      sljit_emit_op1(c, SLJIT_MOV, SLJIT_R0, 0, SLJIT_MEM1(inFrom), inFromOffset+done);
+      sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(inTo), inToOffset+done, SLJIT_R0, 0);
+   }
+   if (done+4<=inSize)
+   {
+      sljit_emit_op1(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(inFrom), inFromOffset+done);
+      sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(inTo), inToOffset+done, SLJIT_R0, 0);
+   }
+}
+
+void *CppiaCompiler::genRunEntry(const JitRunEntryPlan &inPlan)
+{
+   typedef JitRunEntryPlan Plan;
+   struct sljit_compiler *c = sljit_create_compiler(NULL);
+   if (!c)
+      return 0;
+
+   // The context in S0 and where the result goes in S1, the closure in R1 and the
+   //  arguments in R2. The frame, where the context's pointer is, goes in S2, and
+   //  the context's frame, which the call puts back, in S3
+   sljit_emit_enter(c, 0, SLJIT_ARGS4(32, P, P_R, P_R, P), 3, 4, 0);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_S2, 0, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer));
+
+   // A frame past the end of the stack is the typed call's to make
+   sljit_emit_op2(c, SLJIT_ADD, SLJIT_R0, 0, SLJIT_S2, 0, SLJIT_IMM, inPlan.stackSize);
+   struct sljit_jump *deep = sljit_emit_cmp(c, SLJIT_GREATER, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,stackEnd));
+
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_S3, 0, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame));
+
+   // this and the captured variables, as enterFrame copies them, which leaves R1
+   //  for the arguments. R3 is virtual on x86-32, so it cannot address memory
+   genRunEntryCopy(c, SLJIT_R1, inPlan.thisFrom, SLJIT_S2, 0, (int)sizeof(hx::Object *));
+   for(size_t i=0; i<inPlan.captures.size(); i++)
+   {
+      const Plan::Copy &copy = inPlan.captures[i];
+      genRunEntryCopy(c, SLJIT_R1, copy.from, SLJIT_S2, copy.to, copy.size);
+   }
+
+   // The arguments, as the typed call pushes them
+   for(size_t a=0; a<inPlan.argKinds.size(); a++)
+   {
+      sljit_sw from = (sljit_sw)(a*sizeof(hx::TypedCallArg));
+      sljit_sw to = inPlan.argPos[a];
+      switch(inPlan.argKinds[a])
+      {
+         case hx::typedCallInt:
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_R2), from);
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S2), to, SLJIT_R0, 0);
+            break;
+         case hx::typedCallBool:
+            sljit_emit_op1(c, SLJIT_MOV_U8, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_R2), from);
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S2), to, SLJIT_R0, 0);
+            break;
+         case hx::typedCallFloat:
+            genRunEntryCopy(c, SLJIT_R2, from, SLJIT_S2, to, (int)sizeof(Float));
+            break;
+         case hx::typedCallString:
+            sljit_emit_op1(c, SLJIT_MOV, SLJIT_R1, 0, SLJIT_MEM1(SLJIT_R2), from);
+            genRunEntryCopy(c, SLJIT_R1, 0, SLJIT_S2, to, (int)sizeof(String));
+            break;
+         default:
+            genRunEntryCopy(c, SLJIT_R2, from, SLJIT_S2, to, (int)sizeof(hx::Object *));
+      }
+   }
+
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame), SLJIT_S2, 0);
+   sljit_emit_op2(c, SLJIT_ADD, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer), SLJIT_S2, 0, SLJIT_IMM, inPlan.argsEnd);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_R0, 0, SLJIT_S0, 0);
+   sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS1V(P), SLJIT_IMM, (sljit_sw)inPlan.code);
+
+   struct sljit_jump *threw = sljit_emit_cmp(c, SLJIT_NOT_EQUAL, SLJIT_MEM1(SLJIT_S0), offsetof(hx::StackContext,exception), SLJIT_IMM, 0);
+
+   // The result, which the function left at the frame
+   switch(inPlan.resultHow)
+   {
+      case Plan::resultNone:
+         break;
+      case Plan::resultInt:
+         sljit_emit_op1(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_MEM1(SLJIT_S2), 0);
+         sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         break;
+      case Plan::resultIntOfBool:
+      case Plan::resultBoolOfInt:
+         sljit_emit_op2u(c, SLJIT_SUB32 | SLJIT_SET_Z, SLJIT_MEM1(SLJIT_S2), 0, SLJIT_IMM, 0);
+         sljit_emit_op_flags(c, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_NOT_ZERO);
+         if (inPlan.resultHow==Plan::resultBoolOfInt)
+            sljit_emit_op1(c, SLJIT_MOV_U8, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         else
+            sljit_emit_op1(c, SLJIT_MOV32, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         break;
+      case Plan::resultCopy:
+         genRunEntryCopy(c, SLJIT_S2, 0, SLJIT_S1, 0, inPlan.resultSize);
+         break;
+      case Plan::resultBox:
+         sljit_emit_op1(c, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, (sljit_sw)inPlan.function);
+         sljit_emit_op1(c, SLJIT_MOV, SLJIT_R1, 0, SLJIT_S2, 0);
+         sljit_emit_icall(c, SLJIT_CALL, SLJIT_ARGS2(P, P, P), SLJIT_IMM, SLJIT_FUNC_ADDR(inPlan.boxResult));
+         sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S1), 0, SLJIT_R0, 0);
+         break;
+   }
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer), SLJIT_S2, 0);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame), SLJIT_S3, 0);
+   sljit_emit_return(c, SLJIT_MOV32, SLJIT_IMM, 0);
+
+   // An exception stays in the context for the typed call to throw
+   sljit_set_label(threw, sljit_emit_label(c));
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,pointer), SLJIT_S2, 0);
+   sljit_emit_op1(c, SLJIT_MOV, SLJIT_MEM1(SLJIT_S0), offsetof(CppiaCtx,frame), SLJIT_S3, 0);
+   sljit_emit_return(c, SLJIT_MOV32, SLJIT_IMM, 2);
+
+   sljit_set_label(deep, sljit_emit_label(c));
+   sljit_emit_return(c, SLJIT_MOV32, SLJIT_IMM, 1);
+
+   void *entry;
+   {
+      JitWritable writable;
+      entry = sljit_generate_code(c, 0, NULL);
+   }
+   sljit_free_compiler(c);
+   return entry;
 }
 
 CppiaCompiler *CppiaCompiler::create(int inFrameSize)

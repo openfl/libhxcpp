@@ -408,6 +408,17 @@ typedef PropertyAccessMode PropertyAccess;
 #ifdef HXCPP_SCRIPTABLE
 #include <hx/Scriptable.h>
 #endif
+// A static function's Dynamic wrapper registers a typed entry for scripts only
+//  in a scriptable build with C++11
+#ifndef HX_SCRIPT_STATIC_STUB
+#define HX_SCRIPT_STATIC_STUB_PROBE(class,func)
+#define HX_SCRIPT_STATIC_STUB(class,func,thunk)
+#endif
+// An instance method's Dynamic wrapper makes typed entries for jitted scripts
+//  only in a scriptable build with C++11
+#ifndef HX_SCRIPT_METHOD_ENTRY
+#define HX_SCRIPT_METHOD_ENTRY(class,func)
+#endif
 
 #endif
 

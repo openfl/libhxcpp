@@ -22,10 +22,16 @@ CppiaAdoptInstances: threads (std::thread, which needs a pthreads build)
 CppiaAdoptLayouts: compares the cppia JIT, which Emscripten has not
 CppiaArrayAccess: its host is the first --next section, which -D emscripten does not reach
 CppiaBreakpoints: threads
+CppiaClosureCaptures: its host is the first --next section, which -D emscripten does not reach
+CppiaDynamicBoxes: its host is the first --next section, which -D emscripten does not reach
 CppiaHostArgs: processes
+CppiaHostClosureCalls: its host is the first --next section, which -D emscripten does not reach
 CppiaHostFunctionOrder: its host is the first --next section, which -D emscripten does not reach
+CppiaHostMethodEntries: its host is the first --next section, which -D emscripten does not reach
 CppiaHostMismatch: its host is the first --next section, which -D emscripten does not reach, and it checks jitted code, and Emscripten has no cppia JIT
+CppiaHostRunEntries: its host is the first --next section, which -D emscripten does not reach
 CppiaJitBuiltins: threads
+CppiaJitHostMethods: its host is the first --next section, which -D emscripten does not reach
 CppiaJitThrowNull: its host is the first --next section, which -D emscripten does not reach
 CppiaLazyJit: threads, and Emscripten has no cppia JIT
 CppiaMalformedLoads: compares the cppia JIT, which Emscripten has not
@@ -33,6 +39,7 @@ CppiaModuleFree: threads
 CppiaModuleRetained: threads
 CppiaNullDynamicArray: its host is the first --next section, which -D emscripten does not reach, and it runs the script under the JIT too, and Emscripten has no cppia JIT
 CppiaStackSize: threads (std::thread, which needs a pthreads build)
+CppiaStaticCallsByName: its host is the first --next section, which -D emscripten does not reach
 CppiaThreadedLookups: threads
 DateTimezoneCache: Emscripten takes the local zone from JavaScript and ignores TZ
 EscapedHaxeException: processes and threads (std::thread, which needs a pthreads build)

@@ -1,0 +1,36 @@
+-- compiled
+loop 3200
+plain x=150 name=shape area=1 big=false sets=100 plain:2.5:true:shape
+circle x=4950 name=circle area=12 big=true sets=100 circle:24.5:true:circle
+small x=7575 name=circle area=3 big=false sets=100 small:6.5:true:circle
+ring x=99 name=circle area=11 big=true sets=100 ring:22.5:true:circle
+fancy x=101200 name=shape area=4 big=false sets=100 fancy:8.5:true:shape
+own x=-1 name=shape area=1 big=false sets=100 own:2.5:true:shape
+host x=0 name=shape area=1 big=false sets=0 host:2.5:true:shape
+square x=1000 name=shape area=4 big=false sets=0 square:8.5:true:shape
+typed 150 shape false circle 3 101200 4 -1 11
+mixed [shape/1/150,circle/12/4950,circle/3/7575,circle/11/99,shape/4/101200,shape/1/-1,shape/1/0,shape/4/1000]
+-- script, JIT off
+loop 3200
+plain x=150 name=shape area=1 big=false sets=100 plain:2.5:true:shape
+circle x=4950 name=circle area=12 big=true sets=100 circle:24.5:true:circle
+small x=7575 name=circle area=3 big=false sets=100 small:6.5:true:circle
+ring x=99 name=circle area=11 big=true sets=100 ring:22.5:true:circle
+fancy x=101200 name=shape area=4 big=false sets=100 fancy:8.5:true:shape
+own x=-1 name=shape area=1 big=false sets=100 own:2.5:true:shape
+host x=0 name=shape area=1 big=false sets=0 host:2.5:true:shape
+square x=1000 name=shape area=4 big=false sets=0 square:8.5:true:shape
+typed 150 shape false circle 3 101200 4 -1 11
+mixed [shape/1/150,circle/12/4950,circle/3/7575,circle/11/99,shape/4/101200,shape/1/-1,shape/1/0,shape/4/1000]
+-- script, JIT on
+loop 3200
+plain x=150 name=shape area=1 big=false sets=100 plain:2.5:true:shape
+circle x=4950 name=circle area=12 big=true sets=100 circle:24.5:true:circle
+small x=7575 name=circle area=3 big=false sets=100 small:6.5:true:circle
+ring x=99 name=circle area=11 big=true sets=100 ring:22.5:true:circle
+fancy x=101200 name=shape area=4 big=false sets=100 fancy:8.5:true:shape
+own x=-1 name=shape area=1 big=false sets=100 own:2.5:true:shape
+host x=0 name=shape area=1 big=false sets=0 host:2.5:true:shape
+square x=1000 name=shape area=4 big=false sets=0 square:8.5:true:shape
+typed 150 shape false circle 3 101200 4 -1 11
+mixed [shape/1/150,circle/12/4950,circle/3/7575,circle/11/99,shape/4/101200,shape/1/-1,shape/1/0,shape/4/1000]

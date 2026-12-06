@@ -1,5 +1,9 @@
 #ifndef CPP_VARIANT_TWICE_H
 
+#include <type_traits>
+
+// hx/TypedCall.h
+namespace hx { template<typename... TArgs> struct IsTypedCall; }
 
 namespace cpp
 {
@@ -158,6 +162,12 @@ namespace cpp
 
 #if (HXCPP_API_LEVEL<500)
       HX_DECLARE_VARIANT_FUNCTIONS
+      #ifdef HXCPP_SCRIPTABLE
+      // A call through a field read as a Variant, as Dynamic::operator() calls one: an
+      // argument that is a number, a Bool or a String reaches a script closure as it is
+      template<typename... TArgs>
+      inline typename std::enable_if<hx::IsTypedCall<TArgs...>::value, ::Dynamic>::type operator()(TArgs &&... inArgs);
+      #endif
 #endif
 
 
@@ -336,6 +346,14 @@ namespace cpp
 
 #if (HXCPP_API_LEVEL<500)
    HX_IMPLEMENT_INLINE_VARIANT_FUNCTIONS
+   #ifdef HXCPP_SCRIPTABLE
+   template<typename... TArgs>
+   inline typename std::enable_if<hx::IsTypedCall<TArgs...>::value, ::Dynamic>::type Variant::operator()(TArgs &&... inArgs)
+   {
+      CheckFPtr();
+      return hx::callFunction< ::Dynamic>(::Dynamic(valObject), std::forward<TArgs>(inArgs)...);
+   }
+   #endif
 #endif
 
    int Variant::asInt() const

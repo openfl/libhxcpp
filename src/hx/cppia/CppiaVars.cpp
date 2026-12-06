@@ -368,6 +368,7 @@ CppiaStackVar::CppiaStackVar()
    nameId = 0;
    id = 0;
    capture = false;
+   closureCaptured = false;
    typeId = 0;
    defaultStackPos = -1;
    stackPos = 0;
@@ -386,6 +387,7 @@ CppiaStackVar::CppiaStackVar(CppiaStackVar *inVar,int &ioSize, int &ioCaptureSiz
    id = inVar->id;
    sVarIdNameMap[id] = nameId;
    capture = inVar->capture;
+   closureCaptured = true;
    typeId = inVar->typeId;
    type = inVar->type;
    expressionType = inVar->expressionType;
