@@ -132,10 +132,10 @@ int SLJIT_FUNC objToInt(hx::Object *inVal)
    return inVal ? inVal->__ToInt() : 0;
 }
 // The Int Std.int gives for a Float the hardware's conversion may not, past an
-//  Int or not a number
+//  Int or not a number. inVal may be a frame slot, which is only 4-byte aligned
 static int SLJIT_FUNC floatToInt(double *inVal)
 {
-   return __int__(*inVal);
+   return __int__(JitLoad(inVal));
 }
 static void SLJIT_FUNC objToFloat(hx::Object *inVal,double *outFloat)
 {
