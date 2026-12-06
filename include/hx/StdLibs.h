@@ -87,6 +87,17 @@ HXCPP_EXTERN_CLASS_ATTRIBUTES int __hxcpp_irand(int inMax);
 // --- Casting/Converting ---------------------------------------------------------
 HXCPP_EXTERN_CLASS_ATTRIBUTES bool  __instanceof(const Dynamic &inValue, const Dynamic &inType);
 HXCPP_EXTERN_CLASS_ATTRIBUTES int   __int__(double x);
+namespace hx
+{
+// The Int a Float gives where it is taken as one through a Dynamic, a field or
+// a script, as Std.int gives it: truncated in the Int range, and past it by
+// __int__'s rule (0 for NaN, wrapped through 64 bits). A plain (int) is
+// undefined past the range, where x86 gives -2147483648 and arm64 saturates
+inline int DoubleToInt(double inValue)
+{
+   return inValue>=-2147483648.0 && inValue<2147483648.0 ? (int)inValue : __int__(inValue);
+}
+}
 HXCPP_EXTERN_CLASS_ATTRIBUTES bool  __hxcpp_same_closure(Dynamic &inF1,Dynamic &inF2);
 HXCPP_EXTERN_CLASS_ATTRIBUTES Dynamic __hxcpp_parse_int(const String &inString);
 HXCPP_EXTERN_CLASS_ATTRIBUTES double __hxcpp_parse_float(const String &inString);

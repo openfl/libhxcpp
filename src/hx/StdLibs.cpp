@@ -1033,19 +1033,18 @@ int __int__(double x)
    // across platforms of the same target
    if (x != x)
       return 0;
-   #ifndef __EMSCRIPTEN__
+   // Emscripten as well, which has 64-bit integers in WebAssembly, though not
+   // the __int64 that once left it out with its asm.js
    if (x < -0x7fffffff || x>0x7fffffff )
    {
       // Past 64 bits, infinities included, the cast is undefined. x86 gives
       // the 64-bit minimum there, whose low 32 bits are 0
       if (x < -9223372036854775808.0 || x >= 9223372036854775808.0)
          return 0;
-      __int64 big_int = (__int64)(x);
-      return big_int & 0xffffffff;
+      long long big_int = (long long)(x);
+      return (int)(big_int & 0xffffffff);
    }
-   else
-   #endif
-      return (int)x;
+   return (int)x;
 }
 
 

@@ -1,0 +1,21 @@
+-- compiled
+a Float in the Int range truncates toward 0: true
+a Float past an Int wraps through 64 bits: true
+a Float past 64 bits gives 0: true
+NaN and the infinities give 0: true
+negative zero and the smallest Float give 0: true
+every way of taking a Dynamic Float as an Int agrees: true
+-- script, JIT off
+a Float in the Int range truncates toward 0: true
+a Float past an Int wraps through 64 bits: true
+a Float past 64 bits gives 0: true
+NaN and the infinities give 0: true
+negative zero and the smallest Float give 0: true
+every way of taking a Dynamic Float as an Int agrees: true
+-- script, JIT on
+a Float in the Int range truncates toward 0: true
+a Float past an Int wraps through 64 bits: true
+a Float past 64 bits gives 0: true
+NaN and the infinities give 0: true
+negative zero and the smallest Float give 0: true
+every way of taking a Dynamic Float as an Int agrees: true

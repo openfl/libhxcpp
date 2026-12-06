@@ -131,6 +131,12 @@ int SLJIT_FUNC objToInt(hx::Object *inVal)
 {
    return inVal ? inVal->__ToInt() : 0;
 }
+// The Int Std.int gives for a Float the hardware's conversion may not, past an
+//  Int or not a number. inVal may be a frame slot, which is only 4-byte aligned
+static int SLJIT_FUNC floatToInt(double *inVal)
+{
+   return __int__(JitLoad(inVal));
+}
 static void SLJIT_FUNC objToFloat(hx::Object *inVal,double *outFloat)
 {
    JitStore(outFloat, inVal ? inVal->__ToDouble() : 0.0);
@@ -1141,6 +1147,27 @@ public:
              (inVal.reg1==SLJIT_R0 || inVal.reg1==SLJIT_R1 || inVal.reg1==SLJIT_R2);
    }
 
+   // Whether writing inTarget, a register, moves inSrc, memory found through it
+   static bool writeMoves(const JitVal &inTarget, const JitVal &inSrc)
+   {
+      if (inTarget.position!=jposRegister || (inSrc.position!=jposStar && inSrc.position!=jposStarReg))
+         return false;
+      return inSrc.reg0==inTarget.reg0 || (inSrc.position==jposStarReg && inSrc.reg1==inTarget.reg0);
+   }
+
+   // The hardware's conversion of a Float to an Int is Std.int's in the Int
+   //  range. For a Float past it, or NaN, x86 gives -2147483648, and others
+   //  saturate to -2147483648 or 2147483647, giving 0 for NaN as Std.int does.
+   //  Jumps to one of ioMaybe when inResult, the conversion, is one of those,
+   //  which a Float in the range can give as well
+   void jumpIfMaybeUnconverted(const JitVal &inResult, std::vector<JumpId> &ioMaybe)
+   {
+      ioMaybe.push_back( compare(cmpI_EQUAL, inResult.as(jtInt), (int)0x80000000, 0) );
+      #if !(defined(SLJIT_CONFIG_X86) && SLJIT_CONFIG_X86)
+      ioMaybe.push_back( compare(cmpI_EQUAL, inResult.as(jtInt), (int)0x7fffffff, 0) );
+      #endif
+   }
+
    // Loads the object at inSrc into sJitTemp0 and falls through when it is an Int
    //  box. outNull jumps when it is null, and outNotInt when it is any other
    //  object, its vtable then in sJitTemp1
@@ -1336,14 +1363,38 @@ public:
          switch(inSrcType)
          {
             case etFloat:
-               emit_fop1( SLJIT_CONV_S32_FROM_F64, inTarget.as(jtInt), inSrc.as(jtFloat) );
+               // As Std.int: the hardware's conversion, and the runtime's rule for
+               //  the results that may stand for a Float past the range. A target
+               //  found through a scratch register would not survive the call, so
+               //  it keeps the hardware's answer
+               if (throughScratch(inTarget))
+                  emit_fop1( SLJIT_CONV_S32_FROM_F64, inTarget.as(jtInt), inSrc.as(jtFloat) );
+               else if (writeMoves(inTarget, inSrc))
+               {
+                  callNative( (void *)floatToInt, inSrc.as(jtFloat));
+                  move(inTarget.as(jtInt), sJitReturnReg );
+               }
+               else
+               {
+                  emit_fop1( SLJIT_CONV_S32_FROM_F64, inTarget.as(jtInt), inSrc.as(jtFloat) );
+                  std::vector<JumpId> maybe;
+                  jumpIfMaybeUnconverted(inTarget, maybe);
+                  JumpId done = jump();
+                  for(int i=0;i<maybe.size();i++)
+                     comeFrom(maybe[i]);
+                  callNative( (void *)floatToInt, inSrc.as(jtFloat));
+                  move(inTarget.as(jtInt), sJitReturnReg );
+                  comeFrom(done);
+               }
                break;
 
             case etObject:
                if (!throughScratch(inTarget))
                {
                   // An Int or a Float box gives its value in line, as __ToInt
-                  //  does. Null and other objects take objToInt
+                  //  does. Null and other objects take objToInt, and so does a
+                  //  Float whose conversion may stand for one past an Int, where
+                  //  __ToInt gives Std.int's Int. The box stays in sJitTemp0
                   JumpId isNull = 0;
                   JumpId notInt = 0;
                   genIntBoxCheck(inSrc, isNull, notInt);
@@ -1351,10 +1402,15 @@ public:
                   JumpId doneInt = jump();
                   comeFrom(notInt);
                   JumpId notFloat = compare(cmpP_NOT_EQUAL, sJitTemp1.as(jtPointer), JitVal(gFloatBoxVTable), 0);
-                  emit_fop1(SLJIT_CONV_S32_FROM_F64, inTarget.as(jtInt), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+                  emit_fop1(SLJIT_CONV_S32_FROM_F64, sJitTemp1.as(jtInt), sJitTemp0.star(jtFloat, gFloatBoxValueOffset));
+                  std::vector<JumpId> maybe;
+                  jumpIfMaybeUnconverted(sJitTemp1, maybe);
+                  move(inTarget.as(jtInt), sJitTemp1.as(jtInt));
                   JumpId doneFloat = jump();
                   comeFrom(isNull);
                   comeFrom(notFloat);
+                  for(int i=0;i<maybe.size();i++)
+                     comeFrom(maybe[i]);
                   callNative( (void *)objToInt, sJitTemp0.as(jtPointer));
                   move(inTarget.as(jtInt), sJitReturnReg );
                   comeFrom(doneInt);
