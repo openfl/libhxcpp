@@ -15,6 +15,12 @@
 --macro addGlobalMetadata('haxe.macro.Expr.Error', '@:keep')
 -cppia bin/argcount.cppia
 --next
+-cp stale
+--main ArgCountAdd
+-D dll_import=bin/host.info
+--macro addGlobalMetadata('haxe.macro.Expr.Error', '@:keep')
+-cppia bin/argcountadd.cppia
+--next
 -cp host
 --main NativeThrow
 -D dll_import=bin/host.info

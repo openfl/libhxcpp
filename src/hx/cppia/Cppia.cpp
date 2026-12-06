@@ -1906,6 +1906,20 @@ struct CallHaxe : public CppiaExpr
       isStatic = inIsStatic;
       isSuper = inIsSuper;
       className = inClassName;
+      // Set before link: an expression linking this call can ask its type
+      // first, and a call with the wrong argument count links no further
+      returnType = etObject;
+      if (function.signature)
+         switch(function.signature[0])
+         {
+            case sigBool:
+            case sigInt:
+               returnType = etInt; break;
+            case sigFloat: returnType = etFloat; break;
+            case sigString: returnType = etString; break;
+            case sigVoid: returnType = etVoid; break;
+            default: ;
+         }
    }
    ExprType getType() HXCPP_OVERRIDE { return returnType; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
@@ -1940,17 +1954,6 @@ struct CallHaxe : public CppiaExpr
             default:
                throw "Bad haxe signature";
          }
-      }
-      switch(function.signature[0])
-      {
-         case sigBool:
-         case sigInt:
-            returnType = etInt; break;
-         case sigFloat: returnType = etFloat; break;
-         case sigString: returnType = etString; break;
-         case sigObject: returnType = etObject; break;
-         case sigVoid: returnType = etVoid; break;
-         default: ;
       }
 
       if (thisExpr)
