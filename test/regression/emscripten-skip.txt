@@ -38,6 +38,7 @@ CppiaMalformedLoads: compares the cppia JIT, which Emscripten has not
 CppiaModuleFree: threads
 CppiaModuleRetained: threads
 CppiaNullDynamicArray: its host is the first --next section, which -D emscripten does not reach, and it runs the script under the JIT too, and Emscripten has no cppia JIT
+CppiaPrivateClassCalls: its host is the first --next section, which -D emscripten does not reach
 CppiaStackSize: threads (std::thread, which needs a pthreads build)
 CppiaStaticCallsByName: its host is the first --next section, which -D emscripten does not reach
 CppiaThreadedLookups: threads
