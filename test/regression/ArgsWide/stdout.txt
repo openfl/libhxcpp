@@ -1,0 +1,19 @@
+ASCII arguments: true
+a letter of the ANSI code page: true
+letters of other code pages: true
+a character above U+FFFF: true
+a space beside such a letter: true
+a quote beside such a letter: true
+a backslash before a quote: true
+a last backslash: true
+a space and a last backslash: true
+an empty argument among them: true
+an argument that starts with #: true
+a letter whose nearest ANSI character is a quote: true
+a letter whose nearest ANSI character is a space: true
+two quotes inside quotes are one quote: true
+two backslashes and a quote are a backslash: true
+three backslashes and a quote are a backslash and a quote: true
+backslashes before a letter are themselves: true
+a tab ends an argument: true
+a quote left open takes the rest: true
