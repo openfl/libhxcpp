@@ -1,0 +1,30 @@
+-- compiled
+a number in the Int range converts as written: true
+spaces, a sign and text after the number are read as before: true
+a String with no number converts to 0: true
+only decimal digits are read: true
+a number past an Int saturates: true
+leading zeros do not count toward the range: true
+a String made from a number past an Int saturates: true
+a UTF-16 String's number is read: true
+every way of taking a Dynamic as an Int agrees: true
+-- script, JIT off
+a number in the Int range converts as written: true
+spaces, a sign and text after the number are read as before: true
+a String with no number converts to 0: true
+only decimal digits are read: true
+a number past an Int saturates: true
+leading zeros do not count toward the range: true
+a String made from a number past an Int saturates: true
+a UTF-16 String's number is read: true
+every way of taking a Dynamic as an Int agrees: true
+-- script, JIT on
+a number in the Int range converts as written: true
+spaces, a sign and text after the number are read as before: true
+a String with no number converts to 0: true
+only decimal digits are read: true
+a number past an Int saturates: true
+leading zeros do not count toward the range: true
+a String made from a number past an Int saturates: true
+a UTF-16 String's number is read: true
+every way of taking a Dynamic as an Int agrees: true
