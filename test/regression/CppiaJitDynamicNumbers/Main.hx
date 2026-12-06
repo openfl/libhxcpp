@@ -54,23 +54,6 @@ class Compiled {
 	static function flags(results:Array<Bool>):String
 		return [for (r in results) r ? "t" : "f"].join("");
 
-	// A String converts to an Int as the C library's atoi reads it, which has no
-	// defined result for a number past an Int, so those are left out of the
-	// conversions to Int. A Float past an Int gives what Std.int gives
-	static function convertsToInt(x:Dynamic):Bool {
-		if (!Std.isOfType(x, String))
-			return true;
-		var s:String = x;
-		var negative = s.charAt(0) == "-";
-		var k = negative ? 1 : 0;
-		var value = 0.0;
-		while (k < s.length && s.charCodeAt(k) >= "0".code && s.charCodeAt(k) <= "9".code && value <= 2147483648.0) {
-			value = value * 10 + (s.charCodeAt(k) - "0".code);
-			k++;
-		}
-		return value <= (negative ? 2147483648.0 : 2147483647.0);
-	}
-
 	public static function run() {
 		var vals = values();
 
@@ -214,11 +197,8 @@ class Compiled {
 			for (a in addends) {
 				var s:Dynamic = v + a;
 				sums.push(boxed(s));
-				if (convertsToInt(s)) {
-					var i:Int = v + a;
-					asInts.push('$i');
-				} else
-					asInts.push("-");
+				var i:Int = v + a;
+				asInts.push('$i');
 				if (Std.isOfType(s, Float)) {
 					var f:Float = v + a;
 					asFloats.push(num(f));
