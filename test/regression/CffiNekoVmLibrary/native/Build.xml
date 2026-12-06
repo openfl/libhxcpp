@@ -1,0 +1,35 @@
+<xml>
+ <include name="${HXCPP}/toolchain/haxe-target.xml"/>
+ <files id="nekostyle">
+  <file name="Neko.cpp"/>
+ </files>
+ <files id="cffi">
+  <depend files="hxcpp-depends"/>
+  <file name="Cffi.cpp"/>
+ </files>
+ <!-- Only a Neko VM library has this name -->
+ <target id="nekovm" output="${LIBPREFIX}nekovm${HX_TARGET_SUFFIX}" tool="linker" toolid="${STD_MODULE_LINK}">
+  <outdir name="ndll/neko/${BINDIR}"/>
+  <files id="nekostyle"/>
+ </target>
+ <!-- A Neko VM library, and later on the search path an hxcpp one, have this name -->
+ <target id="shadowedneko" output="${LIBPREFIX}shadowed${HX_TARGET_SUFFIX}" tool="linker" toolid="${STD_MODULE_LINK}">
+  <outdir name="ndll/neko/${BINDIR}"/>
+  <files id="nekostyle"/>
+ </target>
+ <target id="shadowedcffi" output="${LIBPREFIX}shadowed${HX_TARGET_SUFFIX}" tool="linker" toolid="${STD_MODULE_LINK}">
+  <outdir name="ndll/hxcpp/${BINDIR}"/>
+  <files id="cffi"/>
+ </target>
+ <!-- Reachable only as onpath/sub/pathonly, with onpath on PATH -->
+ <target id="pathonly" output="${LIBPREFIX}pathonly${HX_TARGET_SUFFIX}" tool="linker" toolid="${STD_MODULE_LINK}">
+  <outdir name="ndll/onpath/sub"/>
+  <files id="cffi"/>
+ </target>
+ <target id="default">
+  <target id="nekovm"/>
+  <target id="shadowedneko"/>
+  <target id="shadowedcffi"/>
+  <target id="pathonly"/>
+ </target>
+</xml>

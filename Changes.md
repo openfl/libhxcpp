@@ -2,6 +2,8 @@
 libhxcpp 6.1.0 (unreleased)
 ------------------------------------------------------------
 
+* Fixed cpp.Lib.load("std", ...) and cpp.Lib.load("regexp", ...) crashing on Windows, whatever the primitive, where Neko's folder is on PATH, as Haxe's installer leaves it: the loader found Neko's own std.ndll and regexp.ndll and called their entry point, which needs a running Neko VM and read through a null pointer. A library that exports Neko's entry point without the hx_set_loader that every library built against hxcpp's CFFI exports is now unloaded before anything in it runs, the search goes on, and if nothing else is found the error names the file and says it is a Neko VM library. Compiled code and cppia, interpreted and under the JIT, were affected. A search path with a folder in it, the loader's ./ among them, is also looked for from the working folder on Windows now, as it is with dlopen elsewhere: LoadLibraryW looked for any relative path along the whole DLL search path, which is how ./std.ndll reached Neko's folder (libhxcpp #518)
+
 libhxcpp 6.0.4
 ------------------------------------------------------------
 

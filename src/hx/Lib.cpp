@@ -56,7 +56,27 @@ Module hxLoadLibrary(String inLib) { return LoadPackagedLibrary(inLib.__WCStr(),
 #else // Windows, not WinRT
 Module hxLoadLibrary(String inLib)
 {
-   HMODULE result = LoadLibraryW(inLib.__WCStr());
+   // LoadLibraryW looks for any relative path, ./std.ndll included, along
+   // the whole DLL search path, PATH among it, so the loader's ./ entry
+   // found Neko's own std.ndll in C:\HaxeToolkit\neko (libhxcpp #518).  A
+   // name with a separator is a path here, as it is to dlopen: it is made
+   // absolute, which also gives LoadLibraryW the backslashes it asks for.
+   // Only a bare name goes through the system's search
+   const wchar_t *name = inLib.__WCStr();
+   std::wstring fullPath;
+   if (wcschr(name, L'/') || wcschr(name, L'\\'))
+   {
+      DWORD len = GetFullPathNameW(name, 0, 0, 0);
+      if (len)
+      {
+         fullPath.resize(len);
+         len = GetFullPathNameW(name, len, &fullPath[0], 0);
+         fullPath.resize(len);
+         if (len)
+            name = fullPath.c_str();
+      }
+   }
+   HMODULE result = LoadLibraryW(name);
    if (!result)
    {
       // Distinguish not-found from wrong-bitness/missing-dependency
@@ -69,7 +89,12 @@ Module hxLoadLibrary(String inLib)
    }
    else if (gLoadDebug)
    {
-      printf("Loaded module : %S.\n", inLib.__WCStr());
+      wchar_t file[MAX_PATH];
+      DWORD len = GetModuleFileNameW(result, file, MAX_PATH);
+      if (len>0 && len<MAX_PATH)
+         printf("Loaded module : %S (%S).\n", inLib.__WCStr(), file);
+      else
+         printf("Loaded module : %S.\n", inLib.__WCStr());
    }
    return result;
 }
@@ -653,6 +678,39 @@ int __hxcpp_unload_all_libraries() { return 0; }
 
 extern "C" void *hx_cffi(const char *inName);
 
+// Why the last library the search found was refused, for the final message
+static std::string &sgRefusedLoad = *new std::string();
+
+// Loads a library the search found, refusing one that cannot run here.  A
+// Neko VM library, such as Neko's own std.ndll or regexp.ndll, exports
+// __neko_entry_point, whose entry needs a running Neko VM: calling it read
+// through a null VM pointer, so cpp.Lib.load("std", ...) crashed wherever
+// Neko's folder is on the search path (libhxcpp #518).  Every library built
+// against hxcpp's CFFI exports hx_set_loader, so an entry point without one
+// marks a library built for Neko.  It is unloaded before anything in it is
+// called, and the search goes on
+static Module LoadCandidate(const String &inPath)
+{
+   Module module = hxLoadLibrary(inPath);
+   if (module && hxFindSymbol(module,"__neko_entry_point") && !hxFindSymbol(module,"hx_set_loader"))
+   {
+      std::string file = inPath.utf8_str();
+      #if defined(_WIN32) && !defined(HX_WINRT)
+      // A bare name was found somewhere on the search path: say where
+      wchar_t wfile[MAX_PATH];
+      DWORD len = GetModuleFileNameW(module, wfile, MAX_PATH);
+      if (len>0 && len<MAX_PATH)
+         file = String::create(wfile, (int)len).utf8_str();
+      #endif
+      hxFreeLibrary(module);
+      sgRefusedLoad = file + " is a Neko VM library";
+      if (gLoadDebug)
+         printf("Refused %s\n", sgRefusedLoad.c_str());
+      return 0;
+   }
+   return module;
+}
+
 
 void *__hxcpp_get_proc_address(String inLib, String full_name,bool inNdllProc,bool inQuietFail)
 {
@@ -747,6 +805,9 @@ void *__hxcpp_get_proc_address(String inLib, String full_name,bool inNdllProc,bo
    }
 
    String haxelibPath;
+   // Each search reports its own failures, not an earlier load's
+   sgLastLoadError.clear();
+   sgRefusedLoad.clear();
 
 #ifdef HX_WINRT
    for(int e=0; module==0 && e<1; e++) //only accept DLL
@@ -773,7 +834,7 @@ void *__hxcpp_get_proc_address(String inLib, String full_name,bool inNdllProc,bo
             __android_log_print(ANDROID_LOG_INFO, "loader", "Try %s", testPath.out_str(&convertBuf));
             #endif
          }
-         module = hxLoadLibrary(testPath);
+         module = LoadCandidate(testPath);
          if (module)
          {
             if (gLoadDebug)
@@ -801,7 +862,7 @@ void *__hxcpp_get_proc_address(String inLib, String full_name,bool inNdllProc,bo
             String testPath  = haxelibPath + HX_CSTRING("/ndll/") + bin + HX_CSTRING("/") + inLib + extension;
             if (gLoadDebug)
                printf(" try %s...\n", testPath.out_str(&convertBuf));
-            module = hxLoadLibrary(testPath);
+            module = LoadCandidate(testPath);
             if (module && gLoadDebug)
             {
                printf("Found %s\n", testPath.out_str(&convertBuf));
@@ -815,7 +876,7 @@ void *__hxcpp_get_proc_address(String inLib, String full_name,bool inNdllProc,bo
                String testPath  = haxelibPath + HX_CSTRING("/ndll/Mac64/") + inLib + extension;
                if (gLoadDebug)
                   printf(" try %s...\n", testPath.out_str(&convertBuf));
-               module = hxLoadLibrary(testPath);
+               module = LoadCandidate(testPath);
                if (module && gLoadDebug)
                {
                   printf("Found %s\n", testPath.out_str(&convertBuf));
@@ -832,7 +893,11 @@ void *__hxcpp_get_proc_address(String inLib, String full_name,bool inNdllProc,bo
       String message = HX_CSTRING("Could not load module ") + inLib + HX_CSTRING("@") + full_name;
       // The classic message gave no reason - a missing dependent library
       // or wrong bitness looked identical to file-not-found
-      if (!sgLastLoadError.empty())
+      // A library that was found and refused says more than the failures
+      // around it, such as a later path that had no file
+      if (!sgRefusedLoad.empty())
+         message = message + HX_CSTRING(" (") + String::create(sgRefusedLoad.c_str()) + HX_CSTRING(")");
+      else if (!sgLastLoadError.empty())
          message = message + HX_CSTRING(" (") + String::create(sgLastLoadError.c_str()) + HX_CSTRING(")");
       hx::Throw(message);
    }
