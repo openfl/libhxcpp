@@ -183,17 +183,20 @@ namespace hx
 template<typename T>
 struct Null
 {
-   inline Null() : isNull(true) { }
+   // A null leaves value cleared, not unset: a compiler may read it when it
+   // computes Default(), as GCC at -O2 turns `isNull ? true : value` into
+   // `isNull | value`, and an omitted Bool argument came out as stack bytes
+   inline Null() : isNull(true), value() { }
    inline Null(const Null<T> &inOther) : isNull(inOther.isNull), value(inOther.value) { }
    inline Null(const T& inVal) : isNull(false), value(inVal) { }
-   inline Null(const null &) : isNull(true) { }
-   inline Null(const Dynamic &inVal)
+   inline Null(const null &) : isNull(true), value() { }
+   inline Null(const Dynamic &inVal) : value()
    {
       isNull = null() == inVal;
       if (!isNull)
          value = inVal;
    }
-   inline Null(const cpp::Variant &inVal)
+   inline Null(const cpp::Variant &inVal) : value()
    {
       isNull = inVal.isNull();
       if (!isNull)
