@@ -1,0 +1,6 @@
+loading from a Neko VM library throws without calling its entry point: true
+the error says the library is a Neko VM library: true
+the search goes on past a Neko VM library to an hxcpp one of the same name: true
+an hxcpp library's own entry point still runs once: true
+a relative search path is not looked for along PATH: true
+a relative search path is looked for from the working folder: true
