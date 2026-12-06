@@ -9,7 +9,7 @@ libhxcpp is the runtime for the C++ target of the [Haxe](https://haxe.org/) comp
 
 - **More than 170 fixes and improvements on top of hxcpp 4.3.** Garbage collector correctness (moving GC heap corruption, `HXCPP_GC_BIG_BLOCKS`, threads that start or end during a collection), memory-safety bugs reachable from plain Haxe code, sockets and TLS (mbedTLS 3.6 LTS, TLS 1.3, session resumption), MySQL 8 and SQLite, string and number formatting that matches the other Haxe targets, and faster maps, strings, sorting and cppia. [Changes.md](Changes.md) lists them all.
 - **Tested releases.** A release is cut deliberately from a commit CI has tested, and ships with the build tool and the cppia host prebuilt for Windows, macOS and Linux.
-- **Broad CI.** Every change runs the test suites on Windows (32 and 64-bit), macOS (x86_64 and Arm64) and Linux (32 and 64-bit) with Haxe 4.3.7, runs the GC tests with big blocks, compiles the GC under 32 define configurations at both block sizes, and checks installing with haxelib. The same suites run against the Haxe nightly build once a day.
+- **Broad CI.** Every change runs the test suites on Windows (32 and 64-bit), macOS (x86_64 and Arm64) and Linux (32 and 64-bit) with Haxe 4.3.7, runs the GC tests with big blocks, compiles the GC under 32 define configurations at both block sizes, and checks installing with haxelib.
 - **Open development.** Issues and pull requests are welcome.
 
 ## Performance
@@ -133,7 +133,7 @@ libhxcpp keeps hxcpp's build XML, defines and API, and works with the code Haxe 
 | Haxe | libhxcpp 6 |
 | --- | --- |
 | 4.2 and 4.3 | Supported. Every change is tested with 4.3.7 |
-| 5.0.0-preview.1 | Supported. Every change runs libhxcpp's suites and Haxe's own unit tests with it on Linux, and the core suites on Windows and macOS |
+| 5.0.0-preview.1 | Not a target while Haxe 5 is unreleased. The runtime keeps what it has for it, but changes are not tested with it; its suites run only when started by hand |
 | 5 nightly builds | Not supported. libhxcpp supports Haxe 5 releases, and nightlies change between them |
 | Older than 4.2 | Not supported. The build stops and says so |
 
