@@ -1,0 +1,30 @@
+-- compiled
+known 1506500 -13
+kinds 0.75 s4 true false [6,3] [1,2] 14 299
+written 2 101 loop [0,1,-2,-3] branch 15
+written by closures 2 1001 8 20 5
+null throws throws
+passed out 15 18 9 21
+captured copy 8 in a loop [6,18,30]
+optional 6 10 throws [0,1,two,3]
+recursion 300
+-- script, JIT off
+known 1506500 -13
+kinds 0.75 s4 true false [6,3] [1,2] 14 299
+written 2 101 loop [0,1,-2,-3] branch 15
+written by closures 2 1001 8 20 5
+null throws throws
+passed out 15 18 9 21
+captured copy 8 in a loop [6,18,30]
+optional 6 10 throws [0,1,two,3]
+recursion 300
+-- script, JIT on
+known 1506500 -13
+kinds 0.75 s4 true false [6,3] [1,2] 14 299
+written 2 101 loop [0,1,-2,-3] branch 15
+written by closures 2 1001 8 20 5
+null throws throws
+passed out 15 18 9 21
+captured copy 8 in a loop [6,18,30]
+optional 6 10 throws [0,1,two,3]
+recursion 300

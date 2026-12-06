@@ -1,0 +1,213 @@
+-- compiled
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- compiled, unsafe casts
+Float as Int, + 3
+Float as Int, * 8
+Float as Int, % 0
+Float as Int, < true
+Int as Bool, == true
+Int as Bool, ?: yes
+Int as Float 1.5
+Int as String 42!
+Float argument and result as Int 2
+null as Int 1
+Float as Int, / 1
+Float as Int, as a String 2
+Int as Bool, as a String 5
+-- script, typed, JIT off
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, no resource, JIT off
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, a count that is not the calls', JIT off
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, a resource this runtime does not know, JIT off
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, unsafe casts, JIT off
+Float as Int, + 3
+Float as Int, * 8
+Float as Int, % 0
+Float as Int, < true
+Int as Bool, == true
+Int as Bool, ?: yes
+Int as Float 1.5
+Int as String 42!
+Float argument and result as Int 2
+null as Int 1
+Float as Int, / 1
+Float as Int, as a String 2
+Int as Bool, as a String 5
+-- script, typed, JIT on
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, no resource, JIT on
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, a count that is not the calls', JIT on
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, a resource this runtime does not know, JIT on
+Void->Float 0.75
+Void->Int 16
+Void->Bool false
+Int->Float 2
+Int->Int 26
+Int->Bool true
+Float->Float 0.75
+Float->Int 6
+Float->Bool 1
+Bool->Float 3
+Bool->Int 7
+Bool->Bool true
+(Float, Bool)->Float 2.5
+(Int, Float)->Int 15
+(Bool, Int)->Bool yes
+(Int, Float, Bool)->Int 1
+Int->String s3!
+Int->String null null!
+-- script, unsafe casts, JIT on
+Float as Int, + 3
+Float as Int, * 8
+Float as Int, % 0
+Float as Int, < true
+Int as Bool, == true
+Int as Bool, ?: yes
+Int as Float 1.5
+Int as String 42!
+Float argument and result as Int 2
+null as Int 1
+Float as Int, / 1
+Float as Int, as a String 2
+Int as Bool, as a String 5

@@ -339,6 +339,7 @@ struct JitRunEntryPlan
       resultBox,
    };
 
+   // The function's compiled code, which genRunEntry's entry calls
    CppiaFunc code;
    int stackSize;
    // The kinds of the arguments, hx::TypedCallKind values, and where each goes
@@ -413,6 +414,11 @@ public:
 
    virtual void beginGeneration() = 0;
    virtual CppiaFunc finishGeneration() = 0;
+   // Before the first pass: the code made is the function as a run entry for
+   //  inPlan's typed calls from host code, an hx::ScriptClosureRunEntry that
+   //  takes the closure and the arguments itself and writes the result where
+   //  the call wants it, rather than the function's own code
+   virtual void setRunEntry(const JitRunEntryPlan *inPlan) = 0;
 
    virtual void setFunctionDebug() = 0;
    virtual void setLineDebug() = 0;

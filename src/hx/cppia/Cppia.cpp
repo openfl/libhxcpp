@@ -1248,6 +1248,9 @@ struct CallDynamicFunction : public CppiaExprWithValue
 
 };
 
+// The local inExpr reads, when it is a VarRef, or null. Defined after VarRef
+CppiaStackVar *readLocal(CppiaExpr *inExpr, CppiaModule &inModule);
+
 struct SetExpr : public CppiaExpr
 {
    CppiaExpr *lvalue;
@@ -1264,6 +1267,8 @@ struct SetExpr : public CppiaExpr
    const char *getName() HXCPP_OVERRIDE { return "SetExpr"; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
+      if (CppiaStackVar *local = readLocal(lvalue, inModule))
+         local->writes++;
       lvalue = lvalue->link(inModule);
       value = value->link(inModule);
       CppiaExpr *result = lvalue->makeSetter(op,value);
@@ -3797,16 +3802,29 @@ struct Call : public CppiaDynamicExpr
    std::vector<unsigned char> argKinds;
    // The arguments' types as a script function's signature has them
    std::string argSignature;
+   // The type id the module's __cppia_call_types gives the result, or -1. Haxe writes a
+   //  CALL with no result type, so without one the result is a Dynamic
+   int resultTypeId;
+   // What the result is to the expressions around the call: etObject, or with a type,
+   //  etInt (a Bool too), etFloat or etString
+   ExprType resultType;
+   bool resultBool;
+   // The function of every closure the call can be given, when it calls through a
+   //  local declared with a function literal that nothing writes again: the
+   //  literal's. Set by resolveLocalCalls once the module is linked
+   ScriptCallable *knownTarget;
 
-   Call(CppiaStream &stream)
+   Call(CppiaStream &stream) : resultTypeId(-1), resultType(etObject), resultBool(false), knownTarget(0)
    {
+      // Counted before the expressions inside it, as the CALLs were written
+      stream.module->closureCalls.push_back(this);
       int argCount = stream.getInt();
       func = createCppiaExpr(stream);
       ReadExpressions(args,stream,argCount);
    }
 
    Call( CppiaExpr *inSrc, int inNameId, CppiaExpr *inObject, Expressions &inArgs ) :
-        CppiaDynamicExpr(inSrc)
+        CppiaDynamicExpr(inSrc), resultTypeId(-1), resultType(etObject), resultBool(false), knownTarget(0)
    {
       std::swap(args, inArgs);
 
@@ -3815,8 +3833,37 @@ struct Call : public CppiaDynamicExpr
 
 
    const char *getName() HXCPP_OVERRIDE { return "Call"; }
+   ExprType getType() HXCPP_OVERRIDE { return resultType; }
+   bool isBoolInt() HXCPP_OVERRIDE { return resultBool; }
+
+   // A Bool result is 0 or 1 whatever an unsafe cast gave, as a C++ bool from a Dynamic is
+   inline int typedInt(int inValue) { return resultBool ? inValue!=0 : inValue; }
+
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
+      // Types link before expressions, so the type's own expression type is known.
+      //  Only Int, Bool, Float and String change how the call is used
+      if (resultTypeId>=0)
+      {
+         TypeData *type = inModule.types[resultTypeId];
+         switch(type->expressionType)
+         {
+            case etInt:
+               resultType = etInt;
+               resultBool = type->haxeClass==ClassOf<bool>();
+               break;
+            case etFloat:
+            case etString:
+               resultType = type->expressionType;
+               break;
+            default: ;
+         }
+      }
+      if (CppiaStackVar *local = readLocal(func, inModule))
+      {
+         CppiaModule::LocalCall call = { local, &knownTarget };
+         inModule.localCalls.push_back(call);
+      }
       func = func->link(inModule);
       LinkExpressions(args,inModule);
       argKinds.resize(args.size());
@@ -4014,15 +4061,21 @@ struct Call : public CppiaDynamicExpr
       CPPIA_CHECK_FUNC(funcVal);
       ScriptCallable *target = directTarget(funcVal);
       if (!target)
-         return ValToInt(runBoxed(ctx, funcVal));
+         return typedInt(ValToInt(runBoxed(ctx, funcVal)));
       RestoreStack restore(ctx);
       if (!runDirect(ctx, funcVal, target))
          return 0;
-      return target->returnType==etInt ? ctx->getInt() : ValToInt(boxScriptClosureResult(ctx, target));
+      return typedInt(target->returnType==etInt ? ctx->getInt() : ValToInt(boxScriptClosureResult(ctx, target)));
    }
 
+   // A call with a type gives its result as that type before anything else is made of
+   //  it: an Int call where a Float or a String is wanted gives its Int as one, as
+   //  generated C++ converts a Dynamic to an int first. Where an object is wanted it
+   //  is the closure's own result, as a Dynamic it is assigned to in C++ is
    Float runFloat(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
+      if (resultType==etInt)
+         return runInt(ctx);
       hx::Object *funcVal = func->runObject(ctx);
       BCR_CHECK;
       CPPIA_CHECK_FUNC(funcVal);
@@ -4032,11 +4085,26 @@ struct Call : public CppiaDynamicExpr
       RestoreStack restore(ctx);
       if (!runDirect(ctx, funcVal, target))
          return 0;
+      // An Int, as an Int call used with a Float has it, is the Float its box would give
+      if (target->returnType==etInt)
+         return ctx->getInt();
       return target->returnType==etFloat ? ctx->getFloat() : ValToFloat(boxScriptClosureResult(ctx, target));
    }
 
    String runString(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
+      if (resultType==etInt)
+      {
+         int value = runInt(ctx);
+         BCR_CHECK;
+         return resultBool ? String((bool)value) : String(value);
+      }
+      if (resultType==etFloat)
+      {
+         Float value = runFloat(ctx);
+         BCR_CHECK;
+         return String(value);
+      }
       hx::Object *funcVal = func->runObject(ctx);
       BCR_CHECK;
       CPPIA_CHECK_FUNC(funcVal);
@@ -4182,6 +4250,34 @@ struct Call : public CppiaDynamicExpr
 
    void genCode(CppiaCompiler *compiler, const JitVal &inDest,ExprType destType) HXCPP_OVERRIDE
    {
+      // A call with a type is made for that type and converted to what is wanted, as
+      //  runFloat and runString convert it: an Int where a Float is, as for an
+      //  operand beside a Float, an Int or Float where a String is. A Bool call's
+      //  Int is made 0 or 1, as runInt makes it
+      bool wantsOther = destType==etInt || destType==etFloat || destType==etString;
+      if (resultType==etInt && wantsOther && (destType!=etInt || resultBool))
+      {
+         genCall(compiler, sJitTemp0, etInt);
+         if (resultBool)
+         {
+            JumpId isZero = compiler->compare(cmpI_EQUAL, sJitTemp0.as(jtInt), (int)0);
+            compiler->move(sJitTemp0.as(jtInt), 1);
+            compiler->comeFrom(isZero);
+         }
+         compiler->convert(sJitTemp0, etInt, inDest, destType, resultBool);
+         return;
+      }
+      if (resultType==etFloat && wantsOther && destType!=etFloat)
+      {
+         genCall(compiler, sJitTempF0, etFloat);
+         compiler->convert(sJitTempF0, etFloat, inDest, destType);
+         return;
+      }
+      genCall(compiler, inDest, destType);
+   }
+
+   void genCall(CppiaCompiler *compiler, const JitVal &inDest,ExprType destType)
+   {
       JitTemp functionObject(compiler, jtPointer);
       func->genCode(compiler, functionObject, etObject );
 
@@ -4215,7 +4311,20 @@ struct Call : public CppiaDynamicExpr
       std::vector<JumpId> general;
       bool boxResult = resultType==etObject;
       int signature = internCallSignature(resultType==etVoid || boxResult ? argSignature : argSignature + callReturnCode(resultType));
-      genScriptClosureCall(compiler, functionObject, framePos, signature, resultType!=etVoid && !boxResult, general, boxResult);
+      bool returns = resultType!=etVoid && !boxResult;
+      // A call through a local that only ever holds closures of one function is
+      //  checked here, once: its signature is the call's, or the call goes the
+      //  way of any other. That function compiles now, with the function calling
+      //  it, rather than on its first call, so its code is known
+      ScriptCallable *known = knownTarget;
+      if (known && ((returns ? known->callSigFull : known->callSigArgs)!=signature || (boxResult && known->returnType==etVoid)))
+         known = 0;
+      if (known && !known->getCompiled())
+         known->compile();
+      if (known && known->getCompiled())
+         genKnownClosureCall(compiler, functionObject, framePos, known, general, boxResult);
+      else
+         genScriptClosureCall(compiler, functionObject, framePos, signature, returns, general, boxResult);
       compiler->setMaxPointer();
       JumpId called = compiler->jump();
       for(int i=0;i<general.size();i++)
@@ -7338,6 +7447,11 @@ struct VarDecl : public CppiaVoidExpr
    {
       var.link(inModule);
       init = init ? init->link(inModule) : 0;
+      // A declaration writes the variable once, without a value too, which
+      //  makes it null. A function literal makes a closure of that function
+      var.writes++;
+      if (init && var.expressionType==etObject)
+         var.literal = dynamic_cast<ScriptCallable *>(init);
       return this;
    }
 
@@ -8060,6 +8174,12 @@ struct VarRef : public CppiaExpr
       return this;
    }
 };
+
+CppiaStackVar *readLocal(CppiaExpr *inExpr, CppiaModule &inModule)
+{
+   VarRef *ref = dynamic_cast<VarRef *>(inExpr);
+   return ref && inModule.layout ? inModule.layout->findVar(ref->varId) : 0;
+}
 
 
 /*
@@ -9298,7 +9418,19 @@ struct OpMod : public BinOp
       }
       else if (left->getType()==etInt && right->getType()==etInt)
       {
-         
+         // A constant divisor other than 0 and -1, as in i % 1000, needs neither the
+         //  check below nor the temporaries: the dividend goes straight into the
+         //  register the division takes it in, and the divisor in as an immediate
+         int divisor = 0;
+         if (right->getConstantInt(divisor) && divisor!=0 && divisor!=-1)
+         {
+            left->genCode(compiler, sJitTemp0, etInt);
+            compiler->move(sJitTemp1.as(jtInt), divisor);
+            compiler->divmod();
+            compiler->convert(sJitTemp1, etInt, inDest, destType);
+            return;
+         }
+
          // Integer modulo with a real division instead of two int->double
          // conversions plus a native fmod call.  Divisors 0 and -1 bail to
          // the double path (division traps: by zero, and INT_MIN % -1).
@@ -9398,6 +9530,8 @@ struct CrementExpr : public CppiaExpr
    const char *getName() HXCPP_OVERRIDE { return "CrementExpr"; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
+      if (CppiaStackVar *local = readLocal(lvalue, inModule))
+         local->writes++;
       lvalue = lvalue->link(inModule);
       CppiaExpr *replace = lvalue->makeCrement( op );
       if (!replace)
@@ -9647,6 +9781,87 @@ DEFINE_COMPARE_OP(CompareNotEqual,hx::IsNotEq,0,0,0,0);
 #endif
 
 
+
+// The text of a __cppia_call_types resource: "1 <count> <type id>...", ASCII
+//  decimal numbers apart by white space. A format version, 1, the number of the
+//  module's CALLs, and each one's result type id, in the order they were written.
+//  False for anything else: another version, another count, a type the module
+//  does not have, or text that is not that
+static bool readCallTypes(const unsigned char *inData, int inLength, size_t inCalls,
+                          size_t inTypes, std::vector<int> &outIds)
+{
+   const unsigned char *p = inData;
+   const unsigned char *end = inData + (inLength>0 ? inLength : 0);
+   std::vector<int> values;
+   while(true)
+   {
+      while(p<end && (*p==' ' || *p=='\t' || *p=='\r' || *p=='\n'))
+         p++;
+      if (p==end)
+         break;
+      if (*p<'0' || *p>'9' || values.size()>=inCalls+2)
+         return false;
+      int value = 0;
+      while(p<end && *p>='0' && *p<='9')
+      {
+         if (value>(0x7fffffff-9)/10)
+            return false;
+         value = value*10 + (*p++ - '0');
+      }
+      values.push_back(value);
+   }
+   if (values.size()!=inCalls+2 || values[0]!=1 || (size_t)values[1]!=inCalls)
+      return false;
+   for(size_t i=2;i<values.size();i++)
+      if ((size_t)values[i]>=inTypes)
+         return false;
+   outIds.assign(values.begin()+2, values.end());
+   return true;
+}
+
+void applyCallTypes(CppiaModule &inModule)
+{
+   std::vector<CppiaExpr *> calls;
+   calls.swap(inModule.closureCalls);
+   for(size_t r=0;r<inModule.resources.size();r++)
+   {
+      const hx::Resource &resource = inModule.resources[r];
+      if (!resource.mData || resource.mName!=HX_CSTRING("__cppia_call_types"))
+         continue;
+      std::vector<int> ids;
+      if (readCallTypes(resource.mData, resource.mDataLength, calls.size(), inModule.types.size(), ids))
+         for(size_t c=0;c<calls.size();c++)
+            ((Call *)calls[c])->resultTypeId = ids[c];
+      return;
+   }
+}
+
+// The function literal inVar always holds a closure of: a local declared with
+//  one and never written again, or a closure's copy of such a local that the
+//  closure never writes, as a closure has its own copy of each variable it uses.
+//  Null for any other: an argument, a variable declared otherwise or written
+//  again, a loop's or a catch's variable
+static ScriptCallable *literalOf(CppiaStackVar *inVar)
+{
+   while(inVar && inVar->captured)
+   {
+      if (inVar->writes!=0)
+         return 0;
+      inVar = inVar->captured;
+   }
+   return inVar && inVar->writes==1 ? inVar->literal : 0;
+}
+
+void resolveLocalCalls(CppiaModule &inModule)
+{
+   std::vector<CppiaModule::LocalCall> calls;
+   calls.swap(inModule.localCalls);
+   // The debugger can write any local
+   #if !defined(HXCPP_DEBUGGER) && !defined(HXCPP_STACK_SCRIPTABLE)
+   for(size_t c=0;c<calls.size();c++)
+      *calls[c].target = literalOf(calls[c].var);
+   #endif
+}
 
 CppiaExpr *createCppiaExpr(CppiaStream &stream)
 {

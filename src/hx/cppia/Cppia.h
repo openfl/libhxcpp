@@ -365,6 +365,8 @@ struct ScriptCallable : public CppiaDynamicExpr
    };
    std::vector<JitLocal>        jitLocals;
    void genPass(CppiaCompiler *compiler, bool inMeasure);
+   // The function's code, or with inEntry, the function as that run entry
+   CppiaFunc generate(const JitRunEntryPlan *inEntry);
 
    // The compiled entries of typed calls from host code, for each kinds code
    //  those calls have used, made from the compiled code on first use. One with
@@ -480,6 +482,13 @@ struct ScriptCallable : public CppiaDynamicExpr
 
 
 CppiaExpr *createCppiaExpr(CppiaStream &inStream);
+// Gives each of the module's closure calls the result type its __cppia_call_types
+//  resource has for it, before linking. Without the resource, or with one this
+//  runtime cannot read or whose count is not the module's calls', none changes
+void applyCallTypes(CppiaModule &inModule);
+// Gives each call through a local that always holds a closure of one function
+//  literal that function, once the module is linked and every write is known
+void resolveLocalCalls(CppiaModule &inModule);
 CppiaExpr *createStaticAccess(CppiaExpr *inSrc, ExprType inType, void *inPtr);
 CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr);
 hx::Object * CPPIA_CALL createClosure(CppiaCtx *ctx, ScriptCallable *inFunction);
@@ -513,6 +522,13 @@ char callReturnCode(ExprType inType);
 void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
                           int inSignature, bool inReturns, std::vector<JumpId> &outGeneral,
                           bool inBoxResult=false);
+// The same for a closure the call knows is one of inFunction, whose signature
+//  is the call's: none of the checks of what it is, its captured variables copied
+//  by moves known now, and its compiled code called as it is. Only a frame the
+//  stack has no room for goes the general way
+void genKnownClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
+                         ScriptCallable *inFunction, std::vector<JumpId> &outGeneral,
+                         bool inBoxResult);
 #endif
 CppiaClassInfo *getScriptClassInfo(hx::Object *inClass);
 hx::Object *createEnumClosure(struct CppiaEnumConstructor &inContructor);
@@ -574,6 +590,18 @@ public:
    //  to no class, so the JIT finds it only here
    std::vector< ScriptCallable * > functions;
    std::vector< hx::Resource >     resources;
+   // Each CALL, a call through a function value, in the order the module was read,
+   //  which is the order it was written, until applyCallTypes gives them the result
+   //  types of the module's __cppia_call_types resource
+   std::vector< CppiaExpr * >      closureCalls;
+   // Each call through a local, with where the function it always calls goes,
+   //  for resolveLocalCalls once every write of every local is known
+   struct LocalCall
+   {
+      CppiaStackVar *var;
+      ScriptCallable **target;
+   };
+   std::vector< LocalCall >        localCalls;
 
    // The module's CppiaObject: what keeps it alive once released
    hx::Object                      *owner;
@@ -680,6 +708,13 @@ struct CppiaStackVar : public CppiaOwned<CppiaStackVar>
 
    int      defaultStackPos;
    ExprType argType;
+
+   // The function literal a declaration gives it as its value, and how many
+   //  times the module writes it: the declaration, each assignment and each
+   //  increment. A closure's copy of a variable has the variable it copies
+   ScriptCallable *literal;
+   int      writes;
+   CppiaStackVar *captured;
 
    CppiaStackVar();
    CppiaStackVar(CppiaStackVar *inVar,int &ioSize, int &ioCaptureSize);

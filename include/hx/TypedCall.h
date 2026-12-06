@@ -215,6 +215,35 @@ enum { typedCallRunState = 4 };
 //  for a run without one
 typedef int (*ScriptClosureRunEntry)(void *inCtx, hx::Object *inClosure, const TypedCallArg *inArgs, void *outResult);
 enum { typedCallRunEntry = 3 };
+// Where a typed call finds a script closure's compiled entry without calling into the
+//  runtime, set with the rest: the offset in a closure of its function, and in that
+//  function the offsets of its match code (an int) and of its first run entry, which
+//  starts with the kinds it is for and then the entry. A call its entry did not make
+//  (it gave inMade, not 0) is finished by gScriptClosureEntryNotMade, which is null in
+//  a runtime without these
+struct ScriptRunEntryHead
+{
+   int kinds;
+   ScriptClosureRunEntry entry;
+};
+typedef void (*ScriptClosureEntryNotMade)(int inMade, hx::Object *inClosure, int inKinds, const TypedCallArg *inArgs, void *outResult);
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES ScriptClosureEntryNotMade gScriptClosureEntryNotMade;
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES int gScriptClosureFunctionOffset;
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES int gScriptFunctionMatchOffset;
+extern HXCPP_EXTERN_CLASS_ATTRIBUTES int gScriptFunctionEntriesOffset;
+
+// The first run entry of a script closure's function, when the function takes exactly
+//  the arguments of inMatch and the entry is for inKinds, or null
+inline ScriptClosureRunEntry scriptClosureEntry(hx::Object *inClosure, int inMatch, int inKinds)
+{
+   if (!gScriptClosureEntryNotMade)
+      return 0;
+   const char *function = *(const char *const *)((const char *)inClosure + gScriptClosureFunctionOffset);
+   if (*(const int *)(function + gScriptFunctionMatchOffset)!=inMatch)
+      return 0;
+   const ScriptRunEntryHead *first = *(const ScriptRunEntryHead *const *)(function + gScriptFunctionEntriesOffset);
+   return first && first->kinds==inKinds ? first->entry : 0;
+}
 
 #if (HXCPP_API_LEVEL<500)
 
@@ -262,7 +291,16 @@ template<typename TResult, bool SCRIPT_PATH> struct TypedCaller
          typedef TypedCallSignature<TResult, typename std::decay<TArgs>::type...> Signature;
          const TypedCallArg args[sizeof...(TArgs)+1] = { TypedCallArgOf<typename std::decay<TArgs>::type>::make(std::forward<TArgs>(inArgs))... };
          typename TypedCallResultOf<TResult>::Storage result;
-         gScriptClosureTypedCall(inFunction, Signature::match, Signature::kinds, args, &result);
+         // Straight to the function's compiled entry when it has one for this call
+         ScriptClosureRunEntry entry = scriptClosureEntry(inFunction, Signature::match, Signature::kinds);
+         if (entry)
+         {
+            int made = entry(HX_CTX_GET, inFunction, args, &result);
+            if (made!=0)
+               gScriptClosureEntryNotMade(made, inFunction, Signature::kinds, args, &result);
+         }
+         else
+            gScriptClosureTypedCall(inFunction, Signature::match, Signature::kinds, args, &result);
          return TypedCallResultOf<TResult>::get(result);
       }
       #endif
@@ -280,7 +318,15 @@ template<bool SCRIPT_PATH> struct TypedCaller<void, SCRIPT_PATH>
       {
          typedef TypedCallSignature<void, typename std::decay<TArgs>::type...> Signature;
          const TypedCallArg args[sizeof...(TArgs)+1] = { TypedCallArgOf<typename std::decay<TArgs>::type>::make(std::forward<TArgs>(inArgs))... };
-         gScriptClosureTypedCall(inFunction, Signature::match, Signature::kinds, args, 0);
+         ScriptClosureRunEntry entry = scriptClosureEntry(inFunction, Signature::match, Signature::kinds);
+         if (entry)
+         {
+            int made = entry(HX_CTX_GET, inFunction, args, 0);
+            if (made!=0)
+               gScriptClosureEntryNotMade(made, inFunction, Signature::kinds, args, 0);
+         }
+         else
+            gScriptClosureTypedCall(inFunction, Signature::match, Signature::kinds, args, 0);
          return;
       }
       #endif
@@ -337,12 +383,27 @@ inline int scriptClosureResultKind(const ::Dynamic &inFunction)
 // code has that checked once, and each call then only puts the arguments and the
 // captured variables in its frame and runs it, through the run's compiled entry
 // where it has one
+#if defined(_MSC_VER)
+#define HX_TYPED_CALL_COLD __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define HX_TYPED_CALL_COLD __attribute__((noinline))
+#else
+#define HX_TYPED_CALL_COLD
+#endif
+
 template<typename TResult, typename... TArgs>
 class TypedCallRun
 {
    ::Dynamic mFunction;
    void *mState[typedCallRunState];
    bool mRun;
+
+   // A call of a run that cannot go straight to compiled code, out of line so that
+   //  host code inlining the run's calls, as Array.sort does, keeps them small
+   HX_TYPED_CALL_COLD TResult callOther(const TArgs &... inArgs)
+   {
+      return callFunction<TResult>(mFunction, inArgs...);
+   }
 
 public:
    explicit TypedCallRun(const ::Dynamic &inFunction) : mFunction(inFunction), mRun(false)
@@ -371,9 +432,63 @@ public:
          return TypedCallResultOf<TResult>::get(result);
       }
       #endif
-      return callFunction<TResult>(mFunction, inArgs...);
+      return callOther(inArgs...);
    }
 };
+
+// The calls a compiler writes for a call through a function value whose arguments
+// are each exactly an Int, a Float or a Bool, and whose result is wanted as one of
+// those or not at all (hxc does in a build with libhxcpp_typed_calls):
+//
+//    ::hx::callScript_<arguments><result>(inFunction, inArgs...)
+//
+// named by a letter for each argument's type, then one for the result's: i int,
+// f Float, b bool, v for no result. callScript_fib takes a Float and an Int and
+// gives a bool. Each is hx::callFunction with those types: a script closure taking
+// exactly those types runs with the values as they are, and anything else runs
+// through __run, its result converted as generated code converts a Dynamic. Up to
+// 4 arguments
+#define HX_SCRIPT_CALLS(NAME, PARAMS, ARGS) \
+   inline int callScript_##NAME##i PARAMS { return ::hx::callFunction<int> ARGS; } \
+   inline Float callScript_##NAME##f PARAMS { return ::hx::callFunction<Float> ARGS; } \
+   inline bool callScript_##NAME##b PARAMS { return ::hx::callFunction<bool> ARGS; } \
+   inline void callScript_##NAME##v PARAMS { ::hx::callFunction<void> ARGS; }
+#define HX_SCRIPT_CALLS_EACH(M) M(i,int) M(f,Float) M(b,bool)
+
+#define HX_SCRIPT_CALLS_1(A,TA) \
+   HX_SCRIPT_CALLS(A, (const ::Dynamic &inFunction, TA a), (inFunction, a))
+#define HX_SCRIPT_CALLS_2(A,TA,B,TB) \
+   HX_SCRIPT_CALLS(A##B, (const ::Dynamic &inFunction, TA a, TB b), (inFunction, a, b))
+#define HX_SCRIPT_CALLS_3(A,TA,B,TB,C,TC) \
+   HX_SCRIPT_CALLS(A##B##C, (const ::Dynamic &inFunction, TA a, TB b, TC c), (inFunction, a, b, c))
+#define HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,D,TD) \
+   HX_SCRIPT_CALLS(A##B##C##D, (const ::Dynamic &inFunction, TA a, TB b, TC c, TD d), (inFunction, a, b, c, d))
+
+#define HX_SCRIPT_CALLS_2A(A,TA) HX_SCRIPT_CALLS_2(A,TA,i,int) HX_SCRIPT_CALLS_2(A,TA,f,Float) HX_SCRIPT_CALLS_2(A,TA,b,bool)
+#define HX_SCRIPT_CALLS_3B(A,TA,B,TB) HX_SCRIPT_CALLS_3(A,TA,B,TB,i,int) HX_SCRIPT_CALLS_3(A,TA,B,TB,f,Float) HX_SCRIPT_CALLS_3(A,TA,B,TB,b,bool)
+#define HX_SCRIPT_CALLS_3A(A,TA) HX_SCRIPT_CALLS_3B(A,TA,i,int) HX_SCRIPT_CALLS_3B(A,TA,f,Float) HX_SCRIPT_CALLS_3B(A,TA,b,bool)
+#define HX_SCRIPT_CALLS_4C(A,TA,B,TB,C,TC) HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,i,int) HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,f,Float) HX_SCRIPT_CALLS_4(A,TA,B,TB,C,TC,b,bool)
+#define HX_SCRIPT_CALLS_4B(A,TA,B,TB) HX_SCRIPT_CALLS_4C(A,TA,B,TB,i,int) HX_SCRIPT_CALLS_4C(A,TA,B,TB,f,Float) HX_SCRIPT_CALLS_4C(A,TA,B,TB,b,bool)
+#define HX_SCRIPT_CALLS_4A(A,TA) HX_SCRIPT_CALLS_4B(A,TA,i,int) HX_SCRIPT_CALLS_4B(A,TA,f,Float) HX_SCRIPT_CALLS_4B(A,TA,b,bool)
+
+HX_SCRIPT_CALLS(, (const ::Dynamic &inFunction), (inFunction))
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_1)
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_2A)
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_3A)
+HX_SCRIPT_CALLS_EACH(HX_SCRIPT_CALLS_4A)
+
+#undef HX_SCRIPT_CALLS_4A
+#undef HX_SCRIPT_CALLS_4B
+#undef HX_SCRIPT_CALLS_4C
+#undef HX_SCRIPT_CALLS_3A
+#undef HX_SCRIPT_CALLS_3B
+#undef HX_SCRIPT_CALLS_2A
+#undef HX_SCRIPT_CALLS_4
+#undef HX_SCRIPT_CALLS_3
+#undef HX_SCRIPT_CALLS_2
+#undef HX_SCRIPT_CALLS_1
+#undef HX_SCRIPT_CALLS_EACH
+#undef HX_SCRIPT_CALLS
 
 #endif
 

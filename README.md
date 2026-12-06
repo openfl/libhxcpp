@@ -95,6 +95,8 @@ Your project needs no changes. A build that uses the library, as `-lib hxcpp` or
 
 Compare versions with `version()`. A comparison with a plain string, such as `(libhxcpp >= "6.0.1")`, compares text and goes wrong once a part of the version reaches two digits. In a release, native code can include `HxcppVersion.h` for `LIBHXCPP_VERSION`.
 
+Such a build also gets `libhxcpp_typed_calls`, which says the typed calls of function values in `hx/TypedCall.h`, `::hx::callScript_ii(callback, i)` and the rest, are there. A compiler can write calls through function values with Int, Float and Bool arguments and results as those, which pass the values without boxing them; [hxc](https://github.com/dimensionscape/hxc) does when it sees the define. Stock hxcpp, and a build that does not use the library, do not get it.
+
 ## Sharing mbedTLS with a library
 
 Haxe's TLS (`sys.ssl`, and `haxe.Http` with https) runs on mbedTLS, which libhxcpp bundles. A library that bundles mbedTLS too, such as Lime, can offer its copy: in static builds (iOS, tvOS, `static_link`) libhxcpp then builds its TLS on the library's mbedTLS instead of its own, so the app carries one copy. The library sets the define `hxcpp_mbedtls_provider` to a small provider file describing its mbedTLS; libhxcpp uses it when the mbedTLS major version is one it supports, and its own copy otherwise. [docs/MbedTLSProvider.md](docs/MbedTLSProvider.md) describes how to offer one.

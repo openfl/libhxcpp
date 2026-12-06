@@ -952,32 +952,39 @@ void ScriptCallable::genPass(CppiaCompiler *compiler, bool inMeasure)
    #endif
 }
 
+CppiaFunc ScriptCallable::generate(const JitRunEntryPlan *inEntry)
+{
+   CppiaCompiler *compiler = CppiaCompiler::create(stackSize);
+   if (inEntry)
+      compiler->setRunEntry(inEntry);
+   for(size_t i=0;i<jitLocals.size();i++)
+      compiler->declareLocal(jitLocals[i].stackPos, getJitType(jitLocals[i].type));
+
+   // The first pass measures the code and counts the uses of each local.
+   //  When the most used get registers, a second pass measures the code
+   //  with them in registers
+   genPass(compiler, true);
+   if (compiler->chooseLocalRegisters())
+      genPass(compiler, true);
+
+   compiler->beginGeneration();
+
+   // The last pass does the job
+   genPass(compiler, false);
+
+   CppiaFunc code = compiler->finishGeneration();
+   delete compiler;
+   return code;
+}
+
 void ScriptCallable::compile()
 {
    if (!compiled && body)
    {
-      CppiaCompiler *compiler = CppiaCompiler::create(stackSize);
-      for(size_t i=0;i<jitLocals.size();i++)
-         compiler->declareLocal(jitLocals[i].stackPos, getJitType(jitLocals[i].type));
-
-      // The first pass measures the code and counts the uses of each local.
-      //  When the most used get registers, a second pass measures the code
-      //  with them in registers
-      genPass(compiler, true);
-      if (compiler->chooseLocalRegisters())
-         genPass(compiler, true);
-
-      compiler->beginGeneration();
-
-      // The last pass does the job
-      genPass(compiler, false);
-
-      CppiaFunc code = compiler->finishGeneration();
+      CppiaFunc code = generate(0);
       // Another thread can find the code through compiled as soon as it is set
       ownsCompiled = true;
       setCompiled(code);
-
-      delete compiler;
    }
 }
 
@@ -1283,8 +1290,40 @@ public:
    //  the captured variables after them, and its code called. That is all this does,
    //  with the captures copied and the result written in line, since a host calls
    //  back this way once for every event or element; anything else goes to
-   //  typedCallGeneral
+   //  typedCallGeneral. The usual call, of a function that has an entry for these
+   //  kinds, goes straight to the entry and needs nothing else, so it is kept apart
+   //  from the rest, which makes it save no registers and keep no frame of its own
    static void typedCall(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      #ifdef CPPIA_JIT
+      // An entry exists only for a compiled function, and the first is the one made
+      //  first, which a host calling back one closure keeps using
+      ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
+      if (function->typedCallMatch==inMatch)
+      {
+         ScriptCallable::RunEntry *first = function->runEntries.load(std::memory_order_acquire);
+         if (first && first->kinds==inKinds && first->entry)
+         {
+            int made = first->entry(CppiaCtx::getCurrent(), inClosure, inArgs, outResult);
+            if (made!=0)
+               typedCallNotMade(made, inClosure, inKinds, inArgs, outResult);
+            return;
+         }
+      }
+      #endif
+      typedCallOther(inClosure, inMatch, inKinds, inArgs, outResult);
+   }
+
+   // An entry that did not make the call: one that threw, or found the stack too
+   //  deep, which the general way grows
+   static CPPIA_NOINLINE void typedCallNotMade(int inMade, hx::Object *inClosure, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
+   {
+      if (inMade==2)
+         throwPending(CppiaCtx::getCurrent());
+      typedCallGeneral((CppiaClosure *)inClosure, inKinds, inArgs, outResult);
+   }
+
+   static CPPIA_NOINLINE void typedCallOther(hx::Object *inClosure, int inMatch, int inKinds, const hx::TypedCallArg *inArgs, void *outResult)
    {
       CppiaClosure *closure = (CppiaClosure *)inClosure;
 
@@ -1585,6 +1624,16 @@ static struct PublishScriptClosure
       hx::gScriptClosureTypedResult = CppiaClosure::typedResult;
       hx::gScriptClosureRunBegin = CppiaClosure::runBegin;
       hx::gScriptClosureRunCall = CppiaClosure::runCall;
+      #ifdef CPPIA_JIT
+      // A run entry starts as hx::ScriptRunEntryHead, which header code reads
+      static_assert(offsetof(ScriptCallable::RunEntry, kinds)==offsetof(hx::ScriptRunEntryHead, kinds) &&
+                    offsetof(ScriptCallable::RunEntry, entry)==offsetof(hx::ScriptRunEntryHead, entry),
+                    "RunEntry must start as ScriptRunEntryHead");
+      hx::gScriptClosureFunctionOffset = (int)((char *)&probe.function - (char *)&probe);
+      hx::gScriptFunctionMatchOffset = (int)offsetof(ScriptCallable, typedCallMatch);
+      hx::gScriptFunctionEntriesOffset = (int)offsetof(ScriptCallable, runEntries);
+      hx::gScriptClosureEntryNotMade = CppiaClosure::typedCallNotMade;
+      #endif
    }
 } sPublishScriptClosure;
 
@@ -1766,9 +1815,18 @@ hx::ScriptClosureRunEntry ScriptCallable::makeRunEntry(int inKinds)
          made = false;
    }
 
+   // The function compiled again as the entry, with the arguments taken and the
+   //  result written in its own start and end, so the call is one call of
+   //  compiled code. A native function's code is not the JIT's, and where the
+   //  function cannot be compiled that way, the entry calls the code
    RunEntry *entry = new RunEntry();
    entry->kinds = inKinds;
-   entry->entry = made ? (hx::ScriptClosureRunEntry)CppiaCompiler::genRunEntry(plan) : 0;
+   entry->entry = 0;
+   if (made)
+   {
+      CppiaFunc fused = ownsCompiled ? generate(&plan) : 0;
+      entry->entry = fused ? (hx::ScriptClosureRunEntry)fused : (hx::ScriptClosureRunEntry)CppiaCompiler::genRunEntry(plan);
+   }
    entry->next = runEntries.load(std::memory_order_relaxed);
    runEntries.store(entry, std::memory_order_release);
    return entry->entry;
@@ -1839,6 +1897,39 @@ void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int 
    }
 
    compiler->call(code, sJitCtx);
+   if (inBoxResult)
+   {
+      compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
+      compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
+   }
+}
+
+void genKnownClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int inFramePos,
+                         ScriptCallable *inFunction, std::vector<JumpId> &outGeneral,
+                         bool inBoxResult)
+{
+   JitReg closure = sJitTemp1;
+   compiler->move(closure.as(jtPointer), inClosure);
+
+   // The function's frame, at inFramePos in this one and already in ctx->frame,
+   //  must fit before its own check of the stack
+   compiler->add(sJitTemp0.as(jtPointer), sJitCtxFrame, JitVal(inFunction->stackSize));
+   outGeneral.push_back( compiler->compare(cmpP_GREATER, sJitTemp0.as(jtPointer),
+                            sJitCtx.star(jtPointer, offsetof(CppiaCtx,stackEnd))) );
+
+   // What enterFrame writes: this, then each capture by its moves, a word and
+   //  then the 4 bytes past the words at a time, from the closure to the frame
+   int captures = (int)sizeof(CppiaClosure);
+   compiler->move(JitFramePos(inFramePos, jtPointer), closure.star(jtPointer, captures));
+   const ScriptCallable::JitCaptureMove *move = inFunction->jitCaptureMoveList;
+   for(int part=0; part<2; part++, move++)
+   {
+      JitType type = part==0 ? jtPointer : jtInt;
+      for(; move->stackPos!=-1; move++)
+         compiler->move(JitFramePos(inFramePos + move->stackPos, type), closure.star(type, captures + move->capturePos));
+   }
+
+   compiler->call(JitVal((void *)inFunction->getCompiled()), sJitCtx);
    if (inBoxResult)
    {
       compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
