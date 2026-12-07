@@ -962,6 +962,10 @@ Array<String> __hxcpp_get_call_stack(bool inSkipLast)
 }
 
 
+#if defined(HXCPP_NATIVE_EXCEPTION_STACK) && !defined(HXCPP_STACK_TRACE)
+void __hx_native_exception_stack(Array<String> outStack);
+#endif
+
 Array<String> __hxcpp_get_exception_stack()
 {
     Array<String> result = Array_obj<String>::__new();
@@ -969,6 +973,8 @@ Array<String> __hxcpp_get_exception_stack()
 #ifdef HXCPP_STACK_TRACE
    hx::StackContext *ctx = hx::StackContext::getCurrent();
    ctx->getCurrentExceptionStackAsStrings(result);
+#elif defined(HXCPP_NATIVE_EXCEPTION_STACK)
+   __hx_native_exception_stack(result);
 #endif
 
     return result;

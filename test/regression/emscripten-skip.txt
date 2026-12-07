@@ -88,6 +88,7 @@ LargeAllowanceDecays: threads
 LargeBufferRootLookup: threads (std::thread, which needs a pthreads build)
 LargeRecyclePurgeLifecycle: threads (std::thread, which needs a pthreads build)
 LargeRecycleReservedMemory: threads (std::thread, which needs a pthreads build)
+NativeExceptionStack: its stack is empty there, with no unwinder to read it
 NativeRefCopyRoot: threads (std::thread, which needs a pthreads build)
 NativeRefInterfaceRetarget: threads (std::thread, which needs a pthreads build)
 PollEmptyTimeout: sockets
