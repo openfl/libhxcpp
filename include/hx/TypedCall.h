@@ -162,7 +162,7 @@ template<int SHIFT, typename TFirst, typename... TRest> struct TypedCallCodes<SH
    {
       kind = TypedCallArgOf<TFirst>::kind,
       kinds = (kind << SHIFT) | TypedCallCodes<SHIFT+3, TRest...>::kinds,
-      match = ((kind==typedCallBool ? (int)typedCallInt : (int)kind) << SHIFT) | TypedCallCodes<SHIFT+3, TRest...>::match,
+      match = (((int)kind==(int)typedCallBool ? (int)typedCallInt : (int)kind) << SHIFT) | TypedCallCodes<SHIFT+3, TRest...>::match,
    };
 };
 template<typename TResult, typename... TArgs> struct TypedCallSignature
