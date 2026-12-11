@@ -17,30 +17,43 @@
    #define HX_NO_SANITIZE_ADDRESS
 #endif
 
-// By what the compiler targets: an Xcode arm64 build may define HXCPP_M64 and not HXCPP_ARM64
+// By what the compiler targets, where it has inline assembly, and not by the system
+// the build is for: one left out of a list of systems, as Android was, had no
+// registers captured at all. An Xcode arm64 build may also define HXCPP_M64 and not
+// HXCPP_ARM64.
+//
+// setjmp is for an ARM64 compiler that has no assembly here. What it stores is its
+// own business: Android's scrambles every register with a random number.
 #if defined(HXCPP_ARM64) || defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
-#define HXCPP_CAPTURE_SETJMP
-#endif
-
-#ifdef HXCPP_CAPTURE_SETJMP
-   #include <setjmp.h>
+   #if defined(__GNUC__) && defined(__LP64__)
+      #define HXCPP_CAPTURE_ARM64
+   #else
+      #define HXCPP_CAPTURE_SETJMP
+   #endif
+#elif defined(__GNUC__)
+   #if defined(__x86_64__)
+      #define HXCPP_CAPTURE_x64
+   #elif defined(__i386__)
+      #define HXCPP_CAPTURE_x86
+   #elif defined(__arm__) && (!defined(__thumb__) || defined(__thumb2__))
+      #define HXCPP_CAPTURE_ARM
+   #endif
 #else
-
-   #if (defined(HX_WINDOWS) || defined(HX_MACOS)  || (defined(HX_LINUX) && defined(__i386__))) && !defined(HXCPP_M64)
+   #if (defined(HX_WINDOWS) && !defined(HX_WINRT) || defined(_XBOX_ONE)) && defined(HXCPP_M64) && defined(_M_X64)
+      #define HXCPP_CAPTURE_x64
+   #elif defined(HX_WINDOWS) && !defined(HXCPP_M64)
       #define HXCPP_CAPTURE_x86
    #endif
 
-   #if (defined(HX_MACOS) || (defined(HX_WINDOWS) && !defined(HX_WINRT)) || defined(_XBOX_ONE) || defined(HX_LINUX)) && defined(HXCPP_M64) && (defined(__x86_64__) || defined(_M_X64))
-      #define HXCPP_CAPTURE_x64
-   #endif
-
-   #if (defined(HXCPP_CAPTURE_x86) || defined(HXCPP_CAPTURE_x64)) && !defined(__GNUC__)
+   #if defined(HXCPP_CAPTURE_x86) || defined(HXCPP_CAPTURE_x64)
       // MSVC: RtlCaptureContext and CONTEXT
       #include <windows.h>
       #define HXCPP_CAPTURE_CONTEXT
    #endif
+#endif
 
-
+#ifdef HXCPP_CAPTURE_SETJMP
+   #include <setjmp.h>
 #endif
 
 
@@ -176,25 +189,44 @@ void CaptureX64(RegisterCaptureBuffer &outBuffer);
 
 struct RegisterCaptureBuffer
 {
-   void *x19;
-   void *x20;
-   void *x21;
-   void *x22;
-   void *x23;
-   void *x24;
-   void *x25;
-   void *x26;
-   void *x27;
-   void *x28;
+   // x19 to x29, and d8 to d15
+   void   *registers[19];
+
+   void   *frame[CAPTURE_FRAME_WORDS];
+   // Zero until the first capture: a thread is marked from the time it attaches
+   size_t frameWords = 0;
 };
 
 void CaptureArm64(RegisterCaptureBuffer &outBuffer);
 
 #define CAPTURE_REGS \
-   hx::CaptureArm64(mRegisterBuf);
+   hx::CaptureArm64(mRegisterBuf); \
+   mRegisterBuf.frameWords = hx::CaptureCallerFrame(mRegisterBuf.frame, mTopOfStack);
 
 #define CAPTURE_REG_START (int *)(&mRegisterBuf)
-#define CAPTURE_REG_END (int *)(&mRegisterBuf+1)
+#define CAPTURE_REG_END (int *)(mRegisterBuf.frame + mRegisterBuf.frameWords)
+
+
+#elif defined(HXCPP_CAPTURE_ARM) // }  {
+
+
+struct RegisterCaptureBuffer
+{
+   // r4 to r11
+   void   *registers[8];
+
+   void   *frame[CAPTURE_FRAME_WORDS];
+   size_t frameWords = 0;
+};
+
+void CaptureArm(RegisterCaptureBuffer &outBuffer);
+
+#define CAPTURE_REGS \
+   hx::CaptureArm(mRegisterBuf); \
+   mRegisterBuf.frameWords = hx::CaptureCallerFrame(mRegisterBuf.frame, mTopOfStack);
+
+#define CAPTURE_REG_START (int *)(&mRegisterBuf)
+#define CAPTURE_REG_END (int *)(mRegisterBuf.frame + mRegisterBuf.frameWords)
 
 
 #else //  }  default capture... {

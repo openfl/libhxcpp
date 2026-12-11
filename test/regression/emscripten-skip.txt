@@ -11,6 +11,7 @@ AtomicFieldSpinSafePoint: threads (std::thread, which needs a pthreads build)
 AtomicSafePointUnregisteredThread: threads (std::thread, which needs a pthreads build)
 AtomicSpinSafePoint: threads (std::thread, which needs a pthreads build)
 AttachedThreadId: threads (std::thread, which needs a pthreads build)
+CalleeSavedRoots: threads
 CffiNekoNullBoolWithoutInit: runs neko, which loads an ndll the test builds
 CffiNekoValueTags: runs neko, which loads an ndll the test builds
 CffiNekoVmLibrary: loads ndlls it builds, and Emscripten links statically
