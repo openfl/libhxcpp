@@ -26,6 +26,7 @@ CppiaBreakpoints: threads
 CppiaClosureCaptures: its host is the first --next section, which -D emscripten does not reach
 CppiaDynamicBoxes: its host is the first --next section, which -D emscripten does not reach
 CppiaHostArgs: processes
+CppiaHostCatchStack: its host is the first --next section, which -D emscripten does not reach
 CppiaHostClosureCalls: its host is the first --next section, which -D emscripten does not reach
 CppiaHostFunctionOrder: its host is the first --next section, which -D emscripten does not reach
 CppiaHostMethodEntries: its host is the first --next section, which -D emscripten does not reach

@@ -1,0 +1,11 @@
+--main Main
+-cpp bin
+-D scriptable
+-D HXCPP_STACK_TRACE
+-D HXCPP_CHECK_POINTER
+--dce no
+-D dll_export=bin/host_classes.info
+--next
+--main Script
+-cppia bin/script.cppia
+-D dll_import=bin/host_classes.info

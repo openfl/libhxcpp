@@ -1,0 +1,18 @@
+interpreted
+thrown two calls down: script from Script.second < Script.first
+thrown under a function that takes an Int: script from Script.second < Script.first < Script.firstInt
+a null object used: Null Object Reference from Script.nullUse < Script.viaNull
+thrown under a method the script overrides: script from Script.second < Script.first < ScriptThing.act
+thrown by host code the script called: host from HostSide.fail < Script.viaHost
+caught by the script and thrown again: script from Script.again
+thrown by the script's main: script from Script.second < Script.first < Script.main
+jit
+thrown two calls down: script from Script.second < Script.first
+thrown under a function that takes an Int: script from Script.second < Script.first < Script.firstInt
+a null object used: Null Object Reference from Script.nullUse < Script.viaNull
+thrown under a method the script overrides: script from Script.second < Script.first < ScriptThing.act
+thrown by host code the script called: host from HostSide.fail < Script.viaHost
+caught by the script and thrown again: script from Script.again
+not Haxe's, through a typed entry: host text from no call of the script
+not Haxe's, through a stub: host text from no call of the script
+thrown by the script's main: script from Script.second < Script.first < Script.main
