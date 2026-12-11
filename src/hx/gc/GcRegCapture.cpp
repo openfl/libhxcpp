@@ -10,7 +10,8 @@
 
 namespace hx {
 
-#if defined(HXCPP_CAPTURE_SETJMP) || defined(HXCPP_CAPTURE_CONTEXT) || defined(HXCPP_CAPTURE_x86) || defined(HXCPP_CAPTURE_x64) // {
+#if defined(HXCPP_CAPTURE_SETJMP) || defined(HXCPP_CAPTURE_CONTEXT) || defined(HXCPP_CAPTURE_x86) || defined(HXCPP_CAPTURE_x64) \
+   || defined(HXCPP_CAPTURE_ARM64) || defined(HXCPP_CAPTURE_ARM) // {
 
 HX_NO_SANITIZE_ADDRESS
 size_t CopyStackWords(void **outWords, void *inFrom, int *inTopOfStack)
@@ -114,36 +115,29 @@ namespace hx {
 
 void CaptureArm64(RegisterCaptureBuffer &outBuffer)
 {
-   void *regX19;
-   void *regX20;
-   void *regX21;
-   void *regX22;
-   void *regX23;
-   void *regX24;
-   void *regX25;
-   void *regX26;
-   void *regX27;
-   void *regX28;
-   asm ("mov %0, x19\n\t" : "=r" (regX19) );
-   asm ("mov %0, x20\n\t" : "=r" (regX20) );
-   asm ("mov %0, x21\n\t" : "=r" (regX21) );
-   asm ("mov %0, x22\n\t" : "=r" (regX22) );
-   asm ("mov %0, x23\n\t" : "=r" (regX23) );
-   asm ("mov %0, x24\n\t" : "=r" (regX24) );
-   asm ("mov %0, x25\n\t" : "=r" (regX25) );
-   asm ("mov %0, x26\n\t" : "=r" (regX26) );
-   asm ("mov %0, x27\n\t" : "=r" (regX27) );
-   asm ("mov %0, x28\n\t" : "=r" (regX28) );
-   outBuffer.x19 = regX19;
-   outBuffer.x20 = regX20;
-   outBuffer.x21 = regX21;
-   outBuffer.x22 = regX22;
-   outBuffer.x23 = regX23;
-   outBuffer.x24 = regX24;
-   outBuffer.x25 = regX25;
-   outBuffer.x26 = regX26;
-   outBuffer.x27 = regX27;
-   outBuffer.x28 = regX28;
+   asm volatile (
+      "stp x19, x20, [%0]\n\t"
+      "stp x21, x22, [%0, #16]\n\t"
+      "stp x23, x24, [%0, #32]\n\t"
+      "stp x25, x26, [%0, #48]\n\t"
+      "stp x27, x28, [%0, #64]\n\t"
+      "str x29, [%0, #80]\n\t"
+      "stp d8, d9, [%0, #88]\n\t"
+      "stp d10, d11, [%0, #104]\n\t"
+      "stp d12, d13, [%0, #120]\n\t"
+      "stp d14, d15, [%0, #136]\n\t"
+      : : "r" (outBuffer.registers) : "memory");
+}
+
+} // end namespace
+
+#elif defined(HXCPP_CAPTURE_ARM) // } {
+
+namespace hx {
+
+void CaptureArm(RegisterCaptureBuffer &outBuffer)
+{
+   asm volatile ("stmia %0, {r4-r11}\n\t" : : "r" (outBuffer.registers) : "memory");
 }
 
 } // end namespace
