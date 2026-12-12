@@ -57,6 +57,7 @@ Defines affecting how the code is compiled.  These can be on the command line wh
 | *HXCPP_PGO_DIR*         | Where HXCPP_PGO keeps the counts, default "pgo" in the build folder |
 | *HXCPP_STACK_TRACE*     | Have valid function-level stack traces, even in release mode. |
 | *HXCPP_STACK_LINE*      | Include line information in stack traces, even in release mode. |
+| *HXCPP_NATIVE_EXCEPTION_STACK* | Without HXCPP_STACK_TRACE, have each throw keep its thread's native return addresses, which CallStack.exceptionStack() gives as "module::0xaddress", the address in the module's file, for addr2line, atos or llvm-symbolizer to name. On Windows, Linux, Android and Apple platforms; elsewhere the stack stays empty. It costs each throw some microseconds, and nothing else |
 | *HXCPP_CPPIA_STACK_SIZE* | The size in bytes of the stack each thread keeps cppia script frames on, default 131072 (128 KB). A script that recurses past it gets a "Stack Overflow" exception (docs/ThreadsAndStacks.md) |
 | *HXCPP_CPPIA_EAGER_JIT* | Have the cppia JIT compile all of a module's functions when the module loads, rather than each function when it is first called |
 | *HXCPP_CHECK_POINTER*   | Add null-pointer checks,even in release mode. |

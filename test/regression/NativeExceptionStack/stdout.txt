@@ -1,0 +1,6 @@
+frames: true
+native frames: true
+frames in the program: true
+deeper throw, more frames: true
+null reference frames: true
+as text: true
