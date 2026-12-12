@@ -730,6 +730,25 @@ struct AutoFrame
 
 
 
+#ifdef CPPIA_JIT
+// Throws what compiled code left in ctx->exception. A throw in compiled code, and
+//  one a helper of it caught, set the exception stack, and each compiled function
+//  the exception has left added its call as it returned. So it goes on as a
+//  rethrow: hx::Throw would empty the stack here, and what catches the exception
+//  outside the script would find none of the script's calls. One that set no
+//  stack, as a C++ exception that is not Haxe's, starts it here
+static void throwPendingException(CppiaCtx *ctx)
+{
+   Dynamic caught = fromPendingException(ctx->exception);
+   ctx->exception = nullptr;
+   #ifdef HXCPP_STACK_TRACE
+   if (ctx->mIsUnwindingException)
+      HX_STACK_DO_RETHROW(caught);
+   #endif
+   HX_STACK_DO_THROW(caught);
+}
+#endif
+
 // Run the actual function
 void ScriptCallable::runFunction(CppiaCtx *ctx)
 {
@@ -750,11 +769,7 @@ void ScriptCallable::runFunction(CppiaCtx *ctx)
       //printf("Done.\n");
       }
       if (ctx->exception)
-      {
-         Dynamic caught = fromPendingException(ctx->exception);
-         ctx->exception = nullptr;
-         HX_STACK_DO_THROW(caught);
-      }
+         throwPendingException(ctx);
    }
    else
    #endif
@@ -805,11 +820,7 @@ void ScriptCallable::runFunctionClosure(CppiaCtx *ctx)
       //printf("Done.\n");
       }
       if (ctx->exception)
-      {
-         Dynamic caught = fromPendingException(ctx->exception);
-         ctx->exception = nullptr;
-         HX_STACK_DO_THROW(caught);
-      }
+         throwPendingException(ctx);
    }
    else
    #endif
@@ -1122,11 +1133,7 @@ public:
          code(ctx);
          }
          if (ctx->exception && inThrow)
-         {
-            Dynamic caught = fromPendingException(ctx->exception);
-            ctx->exception = nullptr;
-            HX_STACK_DO_THROW(caught);
-         }
+            throwPendingException(ctx);
          return;
       }
       #endif
@@ -1396,9 +1403,7 @@ public:
    // Throws what compiled code left in ctx->exception
    static CPPIA_NOINLINE void throwPending(CppiaCtx *ctx)
    {
-      Dynamic caught = fromPendingException(ctx->exception);
-      ctx->exception = nullptr;
-      HX_STACK_DO_THROW(caught);
+      throwPendingException(ctx);
    }
 
    // A run of typed calls (hx::TypedCallRun): what typedCall checks for its compiled
