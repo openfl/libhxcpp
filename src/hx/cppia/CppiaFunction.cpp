@@ -730,7 +730,6 @@ struct AutoFrame
 
 
 
-#ifdef CPPIA_JIT
 // Throws what compiled code left in ctx->exception. A throw in compiled code, and
 //  one a helper of it caught, set the exception stack, and each compiled function
 //  the exception has left added its call as it returned. So it goes on as a
@@ -747,7 +746,6 @@ static void throwPendingException(CppiaCtx *ctx)
    #endif
    HX_STACK_DO_THROW(caught);
 }
-#endif
 
 // Run the actual function
 void ScriptCallable::runFunction(CppiaCtx *ctx)
