@@ -1,5 +1,5 @@
 
-libhxcpp 6.1.0 (unreleased)
+libhxcpp 6.1.0
 ------------------------------------------------------------
 
 * Fixed the collector on Android freeing live objects that a thread held only in a callee-saved register while it paused or waited, which crashed the thread when it next used one. The x86_64, x86 and ARMv7 builds read no registers, as the way to read them was chosen from a list of systems that left Android out, and the ARM64 build read them with setjmp, which on Android scrambles each one with a random number. The way is now chosen by the compiler's target on every system with GCC or Clang
