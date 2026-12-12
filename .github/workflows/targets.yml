@@ -49,7 +49,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hl" && cd "$RUNNER_TEMP/hl"
           if [ "$RUNNER_OS" = Windows ]; then
             gh release download 1.16 -R HaxeFoundation/hashlink -p 'hashlink-*-win.zip'
-            unzip -q ./*.zip
+            7z x -y ./*.zip > /dev/null
           else
             gh release download latest -R HaxeFoundation/hashlink -p 'hashlink-*-linux-amd64.tar.gz'
             tar xzf ./*.tar.gz
