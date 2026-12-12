@@ -6104,6 +6104,8 @@ struct StringVal : public CppiaExprWithValue
    {
       return strVal;
    }
+   int runInt(CppiaCtx *ctx) HXCPP_OVERRIDE { return ValToInt(strVal); }
+   Float runFloat(CppiaCtx *ctx) HXCPP_OVERRIDE { return ValToFloat(strVal); }
    hx::Object *runObject(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
       if (!value.mPtr)
@@ -6142,6 +6144,20 @@ struct StringVal : public CppiaExprWithValue
             {
                compiler->move(inDest.as(jtInt),JitVal(strVal.length));
                compiler->move(inDest.as(jtPointer)+StringOffset::Ptr,JitVal((void *)strVal.raw_ptr()));
+            }
+            break;
+
+         // Where a number is wanted, as only a Dynamic can make it: what the
+         //  interpreter gives, ValToInt and ValToFloat of the String
+         case etInt:
+            compiler->move(inDest.as(jtInt), JitVal(ValToInt(strVal)));
+            break;
+
+         case etFloat:
+            {
+               JitTemp str(compiler, jtString);
+               genCode(compiler, str, etString);
+               compiler->convert(str, etString, inDest, etFloat);
             }
             break;
 

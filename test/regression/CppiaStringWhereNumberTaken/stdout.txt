@@ -1,0 +1,12 @@
+compiled
+bools false,true,false,true,false
+ints 7,0,7,0
+floats 2.5,0.5,0
+interpreted
+bools false,true,false,true,false
+ints 7,0,7,0
+floats 2.5,0.5,0
+jitted
+bools false,true,false,true,false
+ints 7,0,7,0
+floats 2.5,0.5,0

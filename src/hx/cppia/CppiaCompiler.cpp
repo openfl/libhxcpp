@@ -146,6 +146,15 @@ static void *SLJIT_FUNC strToObj(String *inStr)
 {
    return Dynamic(JitLoad(inStr)).mPtr;
 }
+// A String where a number is wanted, read as the interpreter reads it (ValToInt)
+static int SLJIT_FUNC strToInt(String *inStr)
+{
+   return ValToInt(JitLoad(inStr));
+}
+static void SLJIT_FUNC strToFloat(String *inStr,double *outFloat)
+{
+   JitStore(outFloat, ValToFloat(JitLoad(inStr)));
+}
 static void *SLJIT_FUNC floatToObj(double *inDouble)
 {
    return Dynamic(JitLoad(inDouble)).mPtr;
@@ -1447,6 +1456,22 @@ public:
                move(inTarget.as(jtFloat), inSrc.as(jtFloat));
                break;
 
+            case etString:
+               add(sJitArg0, inSrc.getReg().as(jtPointer), inSrc.offset);
+               if (isMemoryVal(inTarget))
+               {
+                  makeAddress(sJitTemp1,inTarget);
+                  callNative( (void *)strToFloat, sJitArg0, sJitTemp1.as(jtPointer) );
+               }
+               else
+               {
+                  JitTemp temp(this,jtFloat);
+                  makeAddress(sJitTemp1,temp);
+                  callNative( (void *)strToFloat, sJitArg0, sJitTemp1.as(jtPointer) );
+                  move(inTarget,temp);
+               }
+               break;
+
             default:
                setError("Bad float convert");
          }
@@ -1514,6 +1539,12 @@ public:
                   callNative( (void *)objToInt, inSrc.as(jtPointer));
                   move(inTarget.as(jtInt), sJitReturnReg );
                }
+               break;
+
+            case etString:
+               add(sJitArg0, inSrc.getReg().as(jtPointer), inSrc.offset);
+               callNative( (void *)strToInt, sJitArg0);
+               move(inTarget.as(jtInt), sJitReturnReg );
                break;
 
             default:

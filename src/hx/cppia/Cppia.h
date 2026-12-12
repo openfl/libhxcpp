@@ -1213,7 +1213,9 @@ template<> inline Dynamic &runValue(Dynamic & outValue, CppiaCtx *ctx, CppiaExpr
 inline static int ValToInt( bool v ) { return v; }
 inline static int ValToInt( int v ) { return v; }
 inline static int ValToInt( const Float &v ) { return v; }
-inline static int ValToInt( const String &v ) { return 0; }
+// A String where a number is wanted, as only a Dynamic can give one: what compiled
+//  code makes of the Dynamic, the String's box read as a number
+inline static int ValToInt( const String &v ) { return v.raw_ptr() ? Dynamic(v)->__ToInt() : 0; }
 inline static int ValToInt( hx::Object *v ) { return v ? v->__ToInt() : 0; }
 inline static int ValToInt( const Dynamic &v ) { return v.mPtr ? v->__ToInt() : 0; }
 
@@ -1221,7 +1223,7 @@ inline static Float ValToFloat( const bool &v ) { return v; }
 inline static Float ValToFloat( const int &v ) { return v; }
 inline static Float ValToFloat( const unsigned char &v ) { return v; }
 inline static Float ValToFloat( const Float &v ) { return v; }
-inline static Float ValToFloat( const String &v ) { return 0; }
+inline static Float ValToFloat( const String &v ) { return v.raw_ptr() ? Dynamic(v)->__ToDouble() : 0.0; }
 inline static Float ValToFloat( hx::Object *v ) { return v ? v->__ToDouble() : 0; }
 inline static Float ValToFloat( const Dynamic &v ) { return v.mPtr ? v->__ToDouble() : 0.0; }
 
