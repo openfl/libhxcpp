@@ -1705,9 +1705,13 @@ static CPPIA_INLINE hx::Object *boxFrameResult(ScriptCallable *function, const u
 }
 
 // The result a closure's compiled code left at ioResult, boxed there as __run
-//  boxes it, for a call that wants an object
-static void SLJIT_FUNC boxDirectResult(hx::Object *inClosure, unsigned char *ioResult)
+//  boxes it, for a call that wants an object. A closure that threw left no
+//  result, only what was in the slot before, which a String box would read as
+//  a String: the caller's check of the exception comes after this
+static void SLJIT_FUNC boxDirectResult(CppiaCtx *ctx, hx::Object *inClosure, unsigned char *ioResult)
 {
+   if (ctx->exception)
+      return;
    ScriptCallable *function = ((CppiaClosure *)inClosure)->function;
    if (function->returnType!=etObject)
       CppiaCtx::setSlot(ioResult, boxFrameResult(function, ioResult));
@@ -1902,8 +1906,9 @@ void genScriptClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int 
    compiler->call(code, sJitCtx);
    if (inBoxResult)
    {
-      compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
-      compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
+      // In the third argument's register, which taking the first two leaves alone
+      compiler->add(sJitTemp2.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
+      compiler->callNative((void *)boxDirectResult, sJitCtx, inClosure, sJitTemp2.as(jtPointer));
    }
 }
 
@@ -1935,8 +1940,9 @@ void genKnownClosureCall(CppiaCompiler *compiler, const JitVal &inClosure, int i
    compiler->call(JitVal((void *)inFunction->getCompiled()), sJitCtx);
    if (inBoxResult)
    {
-      compiler->add(sJitTemp1.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
-      compiler->callNative((void *)boxDirectResult, inClosure, sJitTemp1.as(jtPointer));
+      // In the third argument's register, which taking the first two leaves alone
+      compiler->add(sJitTemp2.as(jtPointer), sJitFrame.as(jtPointer), JitVal(inFramePos));
+      compiler->callNative((void *)boxDirectResult, sJitCtx, inClosure, sJitTemp2.as(jtPointer));
    }
 }
 #endif

@@ -1,0 +1,32 @@
+interpreted
+known String gave fine
+known String caught boom
+known String that only throws caught boom
+known Int gave 0
+known Int caught boom
+known Float gave 0.5
+known Float caught boom
+any String gave fine
+any String caught boom
+any String gave fine
+any String caught boom
+null field gave set
+null field caught Null Object Reference
+in a structure gave fine
+in a structure caught boom
+jitted
+known String gave fine
+known String caught boom
+known String that only throws caught boom
+known Int gave 0
+known Int caught boom
+known Float gave 0.5
+known Float caught boom
+any String gave fine
+any String caught boom
+any String gave fine
+any String caught boom
+null field gave set
+null field caught Null Object Reference
+in a structure gave fine
+in a structure caught boom
