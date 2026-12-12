@@ -683,6 +683,26 @@ class Compiler
       return lines.join("\n");
    }
 
+   // Clang-cl keeps the path and the date of the source a precompiled header
+   //  was made from in it too, and reads that source again with it. So the
+   //  source of one in the cache has a directory of its own beside the one
+   //  that is moved into place, and is written once
+   function getCachedPchSource(inDir:String, inFile:String, inHeader:String):String
+   {
+      var dir = inDir + CompileCache.PCH_SOURCE;
+      var source = dir + "/" + inFile + ".cpp";
+      if (!FileSystem.exists(source))
+      {
+         PathManager.mkdir(dir);
+         var made = CompileCache.getTempName(source);
+         sys.io.File.saveContent(made, "#include <" + inHeader + ".h>\n");
+         // Another build can have written it first
+         if (!CompileCache.tryRename(made, source))
+            CompileCache.removeEntry(made);
+      }
+      return source;
+   }
+
    static function readDates(inName:String):String
    {
       try {
@@ -709,6 +729,13 @@ class Compiler
       // No obj needed for gcc
       var obj = mPCH=="msvc" ? PathManager.combine(dir, file + mExt) : null;
       var dates = inGroup.isCached() && pchChecksDates() ? getPchDates(inGroup) : null;
+      var cachedSource:String = null;
+      if (inGroup.isCached() && mPCH=="msvc" && BuildTool.isMsvcLlvm())
+      {
+         cachedSource = getCachedPchSource(dir, file, header);
+         // Trimming the cache can remove it, and one written again is later
+         dates += "\n" + Std.string(FileSystem.stat(cachedSource).mtime.getTime()) + " " + cachedSource;
+      }
       var complete = function() return FileSystem.exists(pch_name) && (obj==null || FileSystem.exists(obj));
       // One made when its headers had other dates is made again
       var usable = function() return complete() && (dates==null || readDates(dir + "/" + file + ".dates")==dates);
@@ -740,13 +767,18 @@ class Compiler
             args.push( "-Yl" + symbol  );
          }
 
-         // Create a temp file for including ...
-         var tmp_cpp = made + "/" + file + ".cpp";
-         var outFile = sys.io.File.write(tmp_cpp,false);
-         outFile.writeString("#include <" + header + ".h>\n");
-         outFile.close();
+         if (cachedSource!=null)
+            args.push( cachedSource );
+         else
+         {
+            // Create a temp file for including ...
+            var tmp_cpp = made + "/" + file + ".cpp";
+            var outFile = sys.io.File.write(tmp_cpp,false);
+            outFile.writeString("#include <" + header + ".h>\n");
+            outFile.close();
 
-         args.push( tmp_cpp );
+            args.push( tmp_cpp );
+         }
          args.push(mPCHFilename + made_pch);
          args.push(mOutFlag + PathManager.combine(made, file + mExt));
       }

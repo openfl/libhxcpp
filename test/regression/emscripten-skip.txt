@@ -33,6 +33,9 @@ CppiaHostMismatch: its host is the first --next section, which -D emscripten doe
 CppiaHostRunEntries: its host is the first --next section, which -D emscripten does not reach
 CppiaJitBuiltins: threads
 CppiaJitHostMethods: its host is the first --next section, which -D emscripten does not reach
+CppiaJitLocalRegisters: its host is the first --next section, which -D emscripten does not reach
+CppiaJitLocalRegistersDebugger: its host is the first --next section, which -D emscripten does not reach
+CppiaJitScratchRegisters: its host is the first --next section, which -D emscripten does not reach
 CppiaJitThrowNull: its host is the first --next section, which -D emscripten does not reach
 CppiaLazyJit: threads, and Emscripten has no cppia JIT
 CppiaMalformedLoads: compares the cppia JIT, which Emscripten has not

@@ -193,6 +193,10 @@ class CompileCache
    //  build used, and the list's date is when it used them
    static inline var USE_DIR = ".used";
 
+   // What the directory of a cached precompiled header's source adds to the
+   //  header's own directory (Compiler.getCachedPchSource)
+   public static inline var PCH_SOURCE = "-src";
+
    public static function recordUse(inTarget:String, inEntries:Array<String>)
    {
       if (!hasCache)
@@ -260,11 +264,14 @@ class CompileCache
    }
 
    // When a file in the cache was last used: its own dates, or the last record
-   //  that lists it. A precompiled header's directory is recorded as a whole
+   //  that lists it. A precompiled header's directory is recorded as a whole,
+   //  and its source's directory is used when it is
    static function lastUse(inUsed:Map<String,Float>, inProject:String, inDir:String, inFile:String, inInfo:sys.FileStat)
    {
       var time = inInfo.atime==null ? inInfo.mtime.getTime() : Math.max(inInfo.atime.getTime(),inInfo.mtime.getTime());
-      var name = inDir.substr(0,3)=="pch" ? inProject + "/" + inDir : inProject + "/" + inDir + "/" + inFile;
+      var name = inProject + "/" + inDir + "/" + inFile;
+      if (inDir.substr(0,3)=="pch")
+         name = inProject + "/" + (StringTools.endsWith(inDir,PCH_SOURCE) ? inDir.substr(0,inDir.length-PCH_SOURCE.length) : inDir);
       return inUsed.exists(name) ? Math.max(time, inUsed.get(name)) : time;
    }
 
