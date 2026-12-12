@@ -1,5 +1,5 @@
 
-libhxcpp 6.1.0 (unreleased)
+libhxcpp 6.1.0
 ------------------------------------------------------------
 
 * Fixed a cppia script's String where a host method takes a Bool, an Int or a Float, as a Dynamic type parameter lets through, as OpenFL's Vector<Dynamic>.push("two") does: the interpreter read a String variable as 0, so "1" was false where compiled code makes it true, and the JIT could not compile the function that made the call, which threw "Bad String conversion type" or "Bad int convert". A script now reads the String as compiled code reads it through a Dynamic, interpreted and jitted
