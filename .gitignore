@@ -26,6 +26,7 @@ test/regression/CffiNekoValueTags/native/ndll
 test/regression/CffiPrimeAfterCffi/native/ndll
 test/regression/CffiPrimeUnicodeFallback/native/ndll
 test/regression/CffiQuietMissingPrimitive/native/ndll
+test/regression-hangs
 test/snippets/messagebox/cpp
 test/haxe/gc/big.txt
 tools/hxcpp/cpp
