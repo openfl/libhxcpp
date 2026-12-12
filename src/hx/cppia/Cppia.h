@@ -1091,7 +1091,7 @@ public:
 #endif
 
 
-#ifdef HXCPP_CHECK_POINTER
+#ifdef HXCPP_CPPIA_CHECK_POINTER
    #ifdef HXCPP_GC_CHECK_POINTER
       #define CPPIA_CHECK(obj) if (!obj) NullReference("Object", false);  GCCheckPointer(obj);
    #else

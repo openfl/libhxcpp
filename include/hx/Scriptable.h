@@ -95,7 +95,7 @@ inline void StackContext::returnObject(Dynamic d)
 inline hx::Object *StackContext::getThis(bool inCheckPtr)
 {
    hx::Object *thiz = getSlot<hx::Object *>(frame);
-   #ifdef HXCPP_CHECK_POINTER
+   #ifdef HXCPP_CPPIA_CHECK_POINTER
       if (inCheckPtr)
       {
          if (!thiz) NullReference("This", false);
@@ -452,7 +452,7 @@ struct ScriptMethodEntryCall
    {
       try
       {
-         #ifdef HXCPP_CHECK_POINTER
+         #ifdef HXCPP_CPPIA_CHECK_POINTER
          if (!inThis)
             NullReference("This", false);
          #endif
@@ -470,7 +470,7 @@ struct ScriptMethodEntryCall<CALLER, T, void, A...>
    {
       try
       {
-         #ifdef HXCPP_CHECK_POINTER
+         #ifdef HXCPP_CPPIA_CHECK_POINTER
          if (!inThis)
             NullReference("This", false);
          #endif

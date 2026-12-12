@@ -60,6 +60,7 @@ Defines affecting how the code is compiled.  These can be on the command line wh
 | *HXCPP_CPPIA_STACK_SIZE* | The size in bytes of the stack each thread keeps cppia script frames on, default 131072 (128 KB). A script that recurses past it gets a "Stack Overflow" exception (docs/ThreadsAndStacks.md) |
 | *HXCPP_CPPIA_EAGER_JIT* | Have the cppia JIT compile all of a module's functions when the module loads, rather than each function when it is first called |
 | *HXCPP_CHECK_POINTER*   | Add null-pointer checks,even in release mode. |
+| *HXCPP_CPPIA_CHECK_POINTER* | Add only the null-pointer checks cppia makes for a script, without those HXCPP_CHECK_POINTER adds to compiled code: a script's use of a null object is a Null Object Reference that the script can catch, interpreted and under the JIT. HXCPP_CHECK_POINTER includes them |
 | *HXCPP_PROFILER*        | Add profiler support |
 | *HXCPP_TELEMETRY*       | Add telemetry support |
 | *HXCPP_SANITIZE*        | Build with the given gcc/clang sanitizers on Linux and macOS, eg "-D HXCPP_SANITIZE=address,undefined". With MSVC, address and fuzzer (fuzzer-no-link works the same there). With address, the runtime turns off ASan's use-after-return check by default, since the collector cannot see locals it moves off the stack; ASAN_OPTIONS can still turn it on |

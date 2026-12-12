@@ -132,6 +132,13 @@ typedef char HX_CHAR;
 #define HXCPP_CHECK_POINTER
 #endif
 
+// Cppia checks the objects a script uses for null whenever compiled code checks
+// its own. HXCPP_CPPIA_CHECK_POINTER asks for cppia's checks alone: a script's
+// use of a null object is then thrown, and compiled code gets no checks of its own.
+#if defined(HXCPP_CHECK_POINTER) && !defined(HXCPP_CPPIA_CHECK_POINTER)
+#define HXCPP_CPPIA_CHECK_POINTER
+#endif
+
 #ifdef HX_WINRT
 
 #define WINRT_LOG(fmt, ...) {char buf[1024];sprintf_s(buf,1024,"****LOG: %s(%d): %s \n    [" fmt "]\n",__FILE__,__LINE__,__FUNCTION__, __VA_ARGS__);OutputDebugString(buf);}

@@ -2546,7 +2546,7 @@ static hx::Object *nullException = 0;
 // itself there too.
 void genNullReferenceExceptionCheck(CppiaCompiler *compiler, const JitVal &reg)
 {
-   #if defined(HXCPP_CHECK_POINTER) || defined(HXCPP_CATCH_SEGV)
+   #if defined(HXCPP_CPPIA_CHECK_POINTER) || defined(HXCPP_CATCH_SEGV)
    if (!nullException)
       nullException = (HX_CSTRING("Null Object Reference")).makePermanentObject();
 
