@@ -49,8 +49,13 @@ function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTim
 	final stderrFile = '$dir/run-stderr.txt';
 	final exitFile = '$dir/run-exit.txt';
 	for (file in [stdoutFile, stderrFile, exitFile]) {
-		if (FileSystem.exists(file)) {
-			FileSystem.deleteFile(file);
+		try {
+			if (FileSystem.exists(file)) {
+				FileSystem.deleteFile(file);
+			}
+		} catch (e) {
+			// Held by the run before, which timed out and could not be stopped
+			throw 'its last run could not be stopped, and still has $file open';
 		}
 	}
 	final proc = if (isWindows) {
@@ -70,6 +75,9 @@ function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTim
 		new Process("sh", [script]);
 	}
 	final shellPid = proc.getPid();
+	// Nothing is written to it. Open, it left cmd waiting for ever on a Ctrl-C,
+	//  which asks whether to stop the script and reads the answer from it
+	proc.stdin.close();
 
 	var code:Null<Int> = null;
 	final deadline = Sys.time() + seconds;
@@ -93,11 +101,17 @@ function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTim
 		}
 		killTree(shellPid);
 	}
-	// The shell has ended, or is about to. Each test's pipes stayed open here,
-	//  and every later test inherited them: after some 290 tests,
-	//  SocketSelectHighDescriptors' sockets were past macOS's FD_SETSIZE of
-	//  1024, and its select failed.
-	proc.exitCode();
+	// With its exit code written, the shell has ended or is about to. Stopped
+	//  after a timeout, it may not end, as when what it waits for is stuck where
+	//  it cannot be ended, and eval cannot wait for a process with a limit: a
+	//  Windows arm64 run went silent here for two hours, until CI's own limit.
+	//  So it is left to end on its own.
+	if (!timedOut) {
+		proc.exitCode();
+	}
+	// Each test's pipes stayed open here, and every later test inherited them:
+	//  after some 290 tests, SocketSelectHighDescriptors' sockets were past
+	//  macOS's FD_SETSIZE of 1024, and its select failed.
 	proc.close();
 
 	return {
@@ -173,6 +187,15 @@ function captureWindowsHang(test:String, run:Int, shellPid:Int, args:Array<Strin
 	final cdb = '$programs\\Windows Kits\\10\\Debuggers\\$arch\\cdb.exe';
 	final script = [
 		"$ErrorActionPreference = 'Stop'",
+		// Everything still running under the test, such as a child it waits
+		// for, or the WerFault.exe that a crash starts
+		"$all = @(Get-CimInstance Win32_Process)",
+		"function Show-Tree($parent, $depth) {",
+		"  if ($depth -gt 8) { return }",
+		"  foreach ($p in $all | Where-Object ParentProcessId -eq $parent) { ('  ' * $depth) + \"$($p.Name) $($p.ProcessId): $($p.CommandLine)\"; Show-Tree $p.ProcessId ($depth + 1) }",
+		"}",
+		"'Processes under the shell of the hung test:'",
+		'Show-Tree $shellPid 1',
 		'$$test = Get-CimInstance Win32_Process -Filter "ParentProcessId=$shellPid" | Where-Object Name -ne "conhost.exe" | Select-Object -First 1',
 		"if (-not $test) { 'No process was left under the shell of the hung test'; exit }",
 		"$id = [int]$test.ProcessId",
@@ -297,7 +320,12 @@ function main() {
 		}
 
 		function runTest(run:Int) {
-			final onTimeout = isWindows && !emscripten ? shellPid -> captureWindowsHang(test, run, shellPid, args) : null;
+			// Said at once, so a log that stops after it shows where
+			final onTimeout = (shellPid:Int) -> {
+				final keep = isWindows && !emscripten;
+				Sys.println('Test $test has run for $timeout s: ${keep ? "keeping a minidump of it, then " : ""}stopping it');
+				keep ? captureWindowsHang(test, run, shellPid, args) : "";
+			};
 			final command = emscripten ? ["node", '$test/bin/Main.js'] : ['$test/bin/Main'];
 			return runWithTimeout(command, '$test/bin', timeout, onTimeout);
 		}
