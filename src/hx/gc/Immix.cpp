@@ -4924,6 +4924,21 @@ public:
                   continue;
                }
             }
+            // A full free list is not a full heap. The list grows only when a
+            // collection rebuilds it, since other threads read it unlocked, and
+            // the collections asked for above need not have run: one asked for
+            // while another thread runs an incremental slice waits that slice
+            // out, and a slice marks without rebuilding. Ask again until one
+            // does. Not once the process parks its threads to exit, when no
+            // collection runs again
+            #ifndef HXCPP_SINGLE_THREADED_APP
+            else if (!mFreeBlocks.hasExtraCapacity(1<<IMMIX_BLOCK_GROUP_BITS) &&
+                     !sgParkedForExit.load(std::memory_order_relaxed))
+            {
+               gThreadStateChangeLock->unlock();
+               continue;
+            }
+            #endif
          }
 
          if (!result)
