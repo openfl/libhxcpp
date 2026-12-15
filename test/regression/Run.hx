@@ -14,6 +14,9 @@ final defaultTimeoutSeconds = 600;
 // Under node a stack overflow can hang a program instead of crashing it, and
 // no test takes a minute there
 final emscriptenTimeoutSeconds = 120;
+// How long one build of a test may take. Builds and runs together took at
+// most 5 minutes from one cppia host's link to the next on the Windows runners
+final buildTimeoutSeconds = 900;
 
 // What a timed-out test on Windows leaves for a look later, a folder for each
 // run, which CI keeps as an artifact: a minidump with the test's binaries.
@@ -44,10 +47,15 @@ function readIfThere(path:String):String {
 // every other thread, so nothing could notice the time while one did. A
 // script, and not a command line, because eval escapes the redirections in
 // one it gives cmd.
-function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTimeout:Int->String):RunResult {
-	final stdoutFile = '$dir/run-stdout.txt';
-	final stderrFile = '$dir/run-stderr.txt';
-	final exitFile = '$dir/run-exit.txt';
+//
+// It runs in cwd if one is given. Its files in dir are named after name, so
+// a build and a run of the same test keep theirs apart.
+function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTimeout:Int->String, ?cwd:String, name = "run"):RunResult {
+	// Whole paths, which still name them after the script moves to cwd
+	final base = FileSystem.fullPath(dir).replace("\\", "/");
+	final stdoutFile = '$base/$name-stdout.txt';
+	final stderrFile = '$base/$name-stderr.txt';
+	final exitFile = '$base/$name-exit.txt';
 	for (file in [stdoutFile, stderrFile, exitFile]) {
 		try {
 			if (FileSystem.exists(file)) {
@@ -60,18 +68,20 @@ function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTim
 	}
 	final proc = if (isWindows) {
 		final win = (path:String) -> '"' + path.replace("/", "\\") + '"';
-		final script = '$dir/run.cmd';
+		final script = '$dir/$name.cmd';
+		final enter = cwd == null ? "" : 'cd /d ${win(FileSystem.fullPath(cwd))} && ';
 		File.saveContent(script, [
 			"@echo off",
-			'${command.map(win).join(" ")} >${win(stdoutFile)} 2>${win(stderrFile)}',
+			'$enter${command.map(win).join(" ")} >${win(stdoutFile)} 2>${win(stderrFile)}',
 			'(echo %errorlevel%)>${win(exitFile)}',
 			""
 		].join("\r\n"));
 		new Process("cmd", ["/d", "/c", script.replace("/", "\\")]);
 	} else {
-		final words = command.map(word -> "'" + word.replace("'", "'\\''") + "'");
-		final script = '$dir/run.sh';
-		File.saveContent(script, '${words.join(" ")} >\'$stdoutFile\' 2>\'$stderrFile\'\necho $$? >\'$exitFile\'\n');
+		final quote = (word:String) -> "'" + word.replace("'", "'\\''") + "'";
+		final script = '$dir/$name.sh';
+		final enter = cwd == null ? "" : 'cd ${quote(FileSystem.fullPath(cwd))} && ';
+		File.saveContent(script, '$enter${command.map(quote).join(" ")} >${quote(stdoutFile)} 2>${quote(stderrFile)}\necho $$? >${quote(exitFile)}\n');
 		new Process("sh", [script]);
 	}
 	final shellPid = proc.getPid();
@@ -171,16 +181,17 @@ function hasDefine(args:Array<String>, name:String) {
 
 // On Windows, before a hung test is stopped: a minidump of it, kept with its
 // binaries, and the stacks of its threads if the runner has cdb. Whether a
-// test hangs in its own code or in the loader before main shows there.
-function captureWindowsHang(test:String, run:Int, shellPid:Int, args:Array<String>):String {
-	final dir = '$hangsDir/$test-$run';
-	final shown = 'test/regression-hangs/$test-$run';
+// test hangs in its own code or in the loader before main shows there. The
+// same for a hung build, whose dump is of the haxe that build.hxml started.
+function captureWindowsHang(test:String, label:String, shellPid:Int, args:Array<String>, dumpName = "Main"):String {
+	final dir = '$hangsDir/$test-$label';
+	final shown = 'test/regression-hangs/$test-$label';
 	try {
 		FileSystem.createDirectory(dir);
 	} catch (e) {
 		return 'Could not keep the hung process: $e\n';
 	}
-	final dump = FileSystem.fullPath(dir) + "\\Main.dmp";
+	final dump = FileSystem.fullPath(dir) + '\\$dumpName.dmp';
 	final bin = FileSystem.fullPath('$test/bin');
 	final arch = hasDefine(args, "HXCPP_ARM64") ? "arm64" : hasDefine(args, "HXCPP_M32") ? "x86" : "x64";
 	final programs = Sys.getEnv("ProgramFiles(x86)") ?? "C:\\Program Files (x86)";
@@ -210,7 +221,7 @@ function captureWindowsHang(test:String, run:Int, shellPid:Int, args:Array<Strin
 		'$$file = [IO.File]::Create(\'$dump\')',
 		'try {',
 		'  if ([HangDump]::MiniDumpWriteDump((Get-Process -Id $$id).Handle, $$id, $$file.SafeFileHandle, 0x1826, [IntPtr]::Zero, [IntPtr]::Zero, [IntPtr]::Zero)) {',
-		'    "Minidump of the hung process: $shown/Main.dmp"',
+		'    "Minidump of the hung process: $shown/$dumpName.dmp"',
 		'  } else {',
 		'    "Could not write a minidump of the hung process: error $$([Runtime.InteropServices.Marshal]::GetLastWin32Error())"',
 		'  }',
@@ -308,14 +319,50 @@ function main() {
 
 		total++;
 
-		// From inside the test, not with -C: Haxe 5.0.0-preview.1 does not keep the
-		// -C directory for the sections after --next, which the cppia tests use
-		final root = Sys.getCwd();
-		Sys.setCwd(test);
-		final buildExitCode = Sys.command("haxe", ["build.hxml"].concat(args));
-		Sys.setCwd(root);
-		if (buildExitCode != 0) {
-			Sys.println('Failed to build test $test. Exit code: $buildExitCode');
+		// Timed as a run is. Both Windows jobs of one CI run went silent for
+		// hours after a cppia host of theirs linked, until CI's own limit, with
+		// one haxe and nothing under it left running. Its output is in files,
+		// shown once it ends
+		final bin = '$test/bin';
+		if (!FileSystem.exists(bin)) {
+			FileSystem.createDirectory(bin);
+		}
+		function build(attempt:Int) {
+			final onTimeout = (shellPid:Int) -> {
+				final keep = isWindows && !emscripten;
+				Sys.println('The build of test $test has run for $buildTimeoutSeconds s: ${keep ? "keeping a minidump of its haxe, then " : ""}stopping it');
+				keep ? captureWindowsHang(test, 'build-$attempt', shellPid, args, "haxe") : "";
+			};
+			// From inside the test, not with -C: Haxe 5.0.0-preview.1 does not keep the
+			// -C directory for the sections after --next, which the cppia tests use
+			return runWithTimeout(["haxe", "build.hxml"].concat(args), bin, buildTimeoutSeconds, onTimeout, test, "build");
+		}
+		var built = try build(1) catch (e) {
+			Sys.println('Failed to build test $test: $e');
+			continue;
+		};
+		if (built.timedOut) {
+			Sys.println('Building test $test timed out after $buildTimeoutSeconds s: building it once more');
+			printTimedOut(built);
+			built = try build(2) catch (e) {
+				Sys.println('Failed to build test $test: $e');
+				continue;
+			};
+			if (built.timedOut) {
+				Sys.println('Failed to build test $test: timed out after $buildTimeoutSeconds s, on both tries');
+				printTimedOut(built);
+				continue;
+			}
+			final message = 'Test $test built on its second try, after the first timed out after $buildTimeoutSeconds s';
+			Sys.println(message);
+			if (Sys.getEnv("GITHUB_ACTIONS") == "true") {
+				Sys.println('::warning title=Regression test build timed out once::$message');
+			}
+		}
+		Sys.print(built.stdout);
+		Sys.print(built.stderr);
+		if (built.code != 0) {
+			Sys.println('Failed to build test $test. Exit code: ${built.code}');
 			continue;
 		}
 
@@ -324,7 +371,7 @@ function main() {
 			final onTimeout = (shellPid:Int) -> {
 				final keep = isWindows && !emscripten;
 				Sys.println('Test $test has run for $timeout s: ${keep ? "keeping a minidump of it, then " : ""}stopping it');
-				keep ? captureWindowsHang(test, run, shellPid, args) : "";
+				keep ? captureWindowsHang(test, '$run', shellPid, args) : "";
 			};
 			final command = emscripten ? ["node", '$test/bin/Main.js'] : ['$test/bin/Main'];
 			return runWithTimeout(command, '$test/bin', timeout, onTimeout);
