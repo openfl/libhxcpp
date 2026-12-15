@@ -554,7 +554,7 @@ class BuildTool
          {
             var obj_name = mCompiler.getCachedObjName(file);
             groupObjs.push(obj_name);
-            var outOfDate = groupIsOutOfDate || file.isOutOfDate(obj_name, dependDebug);
+            var outOfDate = groupIsOutOfDate || file.isOutOfDate(obj_name, dependDebug, mCompiler.objInCache(file));
             if (outOfDate)
             {
                if (dependDebug!=null)

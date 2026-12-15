@@ -5,6 +5,9 @@ class FileGroup
 {
    public var mNewest:Float;
    public var mNewestFile:String;
+   // Every depend with the time mNewest, which an object with that time may
+   //  be older than (SameSecond)
+   public var mNewestFiles:Array<String>;
    public var mCompilerFlags:Array<String>;
    public var mMissingDepends:Array<String>;
    public var mOptions:Array<String>;
@@ -43,6 +46,7 @@ class FileGroup
    public function replace(inDir:String,inSetImportDir)
    {
       mNewest = 0;
+      mNewestFiles = [];
       mFiles = new Map<String, File>();
       mCompilerFlags = [];
       mPrecompiledHeader = "";
@@ -147,7 +151,10 @@ class FileGroup
       {
          mNewest = stamp;
          mNewestFile = inFile;
+         mNewestFiles = [inFile];
       }
+      else if (stamp==mNewest)
+         mNewestFiles.push(inFile);
 
       if (!inDateOnly)
          mCacheDepends.push(inFile);
@@ -164,7 +171,10 @@ class FileGroup
       {
          mNewestFile = inGroup.getNewestFile();
          mNewest = inGroup.mNewest;
+         mNewestFiles = inGroup.mNewestFiles.copy();
       }
+      else if (inGroup.mNewest==mNewest)
+         mNewestFiles = mNewestFiles.concat(inGroup.mNewestFiles);
 
       for(depend in inGroup.mCacheDepends)
          mCacheDepends.push(depend);
@@ -300,8 +310,12 @@ class FileGroup
       return Path.withoutDirectory(mPrecompiledHeader);
    }
 
-   public function isOutOfDate(inStamp:Float)
+   // A depend with the object's time is added to inTied, for SameSecond
+   public function isOutOfDate(inStamp:Float, ?inTied:Array<String>)
    {
+      if (inStamp==mNewest && inTied!=null)
+         for(file in mNewestFiles)
+            inTied.push(file);
       return inStamp<mNewest;
    }
 
