@@ -251,6 +251,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         shell: bash
         run: bash test/compile_cache/same_objects.sh -D$HXCPP_ARCH_FLAG
+      # Under dll_export an override ran the method it overrides after a build in place
+      - name: build tool compiles __boot__.cpp again when a header it includes changes
+        continue-on-error: ${{ inputs.warn_only }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: bash test/boot_depends/check.sh -D $HXCPP_ARCH_FLAG
       - name: build tool fails again after a step after the link failed
         continue-on-error: ${{ inputs.warn_only }}
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && runner.os == 'Windows' }}
