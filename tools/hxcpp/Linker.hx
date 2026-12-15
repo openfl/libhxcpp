@@ -42,7 +42,8 @@ class Linker
       mRecreate = false;
    }
 
-   function isOutOfDate(inName:String, inObjs:Array<String>)
+   // An input with the output's time is added to inTied, for SameSecond
+   function isOutOfDate(inName:String, inObjs:Array<String>, ?inTied:Array<String>)
    {
       if (!FileSystem.exists(inName))
          return true;
@@ -57,6 +58,8 @@ class Linker
          var obj_stamp = FileSystem.stat(obj).mtime.getTime();
          if (obj_stamp > stamp)
             return true;
+         if (obj_stamp == stamp && inTied!=null)
+            inTied.push(obj);
       }
       return false;
    }
@@ -173,8 +176,15 @@ class Linker
       //  added or removed relinks, as a changed object does
       var md5 = Md5.encode(inObjs.join(";") + "|" + mFlags.concat(inTarget.mFlags).join(" ") + "|" +
             libs.join(";") + "|" + inTarget.mLibPaths.join(";"));
-      if (!FileSystem.exists(hashFile) || sys.io.File.getContent(hashFile)!=md5)
+      // The record of the last link: this, then a line for each input that
+      //  had the output's time (SameSecond)
+      var record = FileSystem.exists(hashFile) ? sys.io.File.getContent(hashFile).split("\n") : null;
+      if (record==null || record[0]!=md5)
          isOutOfDateLibs = true;
+      // A library in the cache is named by its objects, so one with an
+      //  object's time is of that object
+      var tied = inTarget.mInCache ? null : new Array<String>();
+      var libFiles = new Array<String>();
 
       for(i in 0...libs.length)
       {
@@ -200,11 +210,13 @@ class Linker
                libs[i] = parts[0] + parts[1];
          }
 
+         if (FileSystem.exists(libs[i]))
+            libFiles.push(libs[i]);
          if (!isOutOfDateLibs)
          {
             var lib = libs[i];
             if (FileSystem.exists(lib))
-               isOutOfDateLibs = isOutOfDate(out_name,[lib]);
+               isOutOfDateLibs = isOutOfDate(out_name,[lib],tied);
          }
 
          if (BuildTool.isMingw())
@@ -216,7 +228,8 @@ class Linker
 
       }
 
-      if (isOutOfDateLibs || isOutOfDate(out_name,inObjs) || isOutOfDate(out_name,inTarget.mDepends) || isOutOfDate(out_name,extraDeps) )
+      if (isOutOfDateLibs || isOutOfDate(out_name,inObjs,tied) || isOutOfDate(out_name,inTarget.mDepends,tied) ||
+            isOutOfDate(out_name,extraDeps,tied) || (tied!=null && !SameSecond.holds(record, tied)) )
       {
          var args = new Array<String>();
          var out = mOutFlag;
@@ -352,7 +365,11 @@ class Linker
          if (made!=out_name)
             mLastOutName = putInPlace(made, out_name, inObjs);
 
-         sys.io.File.saveContent(hashFile,md5);
+         var lines = [md5];
+         if (!inTarget.mInCache)
+            lines = lines.concat(SameSecond.record(out_name,
+               inObjs.concat(libFiles).concat(inTarget.mDepends).concat(extraDeps)));
+         sys.io.File.saveContent(hashFile,lines.join("\n"));
          mLastHashFile = hashFile;
          return out_name;
       }

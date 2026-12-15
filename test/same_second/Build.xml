@@ -1,0 +1,13 @@
+<xml>
+<include name="${HXCPP}/build-tool/BuildCommon.xml"/>
+<files id="main">
+  <depend name="group.h"/>
+  <file name="main.cpp"/>
+  <file name="value.cpp">
+    <depend name="value.h"/>
+  </file>
+</files>
+<target id="default" output="prog" tool="linker" toolid="exe">
+  <files id="main"/>
+</target>
+</xml>
