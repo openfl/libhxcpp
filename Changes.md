@@ -3,6 +3,7 @@ libhxcpp 6.1.1 (unreleased)
 ------------------------------------------------------------
 
 * Fixed the incremental collector (HXCPP_GC_INCREMENTAL) stopping a threaded program with "Memory exhausted" while its heap was a few megabytes, as the gc stress test did with 8 threads under ASan and in 2 of 59 one-second runs with 32 threads on Windows. A thread that needed more blocks than the free list had room for asked for a collection to rebuild the list, but while another thread ran an incremental slice its request only waited that slice out, and a slice marks without rebuilding the list. Such a thread asks again now until a collection rebuilds it
+* Fixed an interpreted cppia script reading an element of an Array<Dynamic> as an Int where it wanted a Float, as += on a Float variable or field does: with b = [1, 3.5], s += b[1] added 3, a sum of [1, 2, 3.5] gave 6, and a whole Float past the Int range, as 2147483648.0, came out as -2147483648. What pop and shift give was read the same way. The JIT and compiled code read the Float, and so did the interpreter where the compiler casts the element to Float, as for a Float variable, argument or return. Such an element is read as a Float now, and a null as 0, as compiled code reads a Dynamic
 
 libhxcpp 6.1.0
 ------------------------------------------------------------
