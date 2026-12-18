@@ -17,6 +17,14 @@ final emscriptenTimeoutSeconds = 120;
 // How long one build of a test may take. Builds and runs together took at
 // most 5 minutes from one cppia host's link to the next on the Windows runners
 final buildTimeoutSeconds = 900;
+// How long the runner sleeps between looks for a build's or a run's exit code.
+// Never less: eval's Sys.sleep takes the CPU time the process used while it
+// yielded off the delay, and on Windows a delay below zero sleeps for about 49
+// days. CPU time moves there in steps of about 16 ms, so a shorter sleep could
+// stop the runner for good, with nothing printed: from #526, which polled from
+// 2 ms, the Windows jobs went silent after a build at random, until CI's own
+// limit. 50 ms is more than three steps.
+final pollSeconds = 0.05;
 
 // What a timed-out test on Windows leaves for a look later, a folder for each
 // run, which CI keeps as an artifact: a minidump with the test's binaries.
@@ -91,7 +99,6 @@ function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTim
 
 	var code:Null<Int> = null;
 	final deadline = Sys.time() + seconds;
-	var pause = 0.002;
 	while (true) {
 		// Done once it has the whole line
 		final exit = readIfThere(exitFile);
@@ -99,8 +106,7 @@ function runWithTimeout(command:Array<String>, dir:String, seconds:Float, ?onTim
 		if (code != null || Sys.time() > deadline) {
 			break;
 		}
-		Sys.sleep(pause);
-		pause = Math.min(pause * 2, 0.05);
+		Sys.sleep(pollSeconds);
 	}
 
 	final timedOut = code == null;
