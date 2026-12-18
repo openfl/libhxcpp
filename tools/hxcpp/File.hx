@@ -26,6 +26,7 @@ class File
    public var mCxxStandard:Null<Int>;
    public var mObjCStandard:Null<Int>;
    public var mObjCxxStandard:Null<Int>;
+   var mIncludesRead:Bool;
    static public var mDependMutex = new Mutex();
 
    public function new(inName:String, inGroup:FileGroup)
@@ -42,6 +43,7 @@ class File
       mEmbedName = null;
       mScramble = null;
       mTags = null;
+      mIncludesRead = false;
    }
    
    inline public function getCacheProject() return mGroup.getCacheProject();
@@ -80,6 +82,35 @@ class File
    public function getDependString()
    {
       return "FILES(" + mDepends.join(",") + ")";
+   }
+
+   // Adds as depends the headers the source includes that are found in
+   //  inIncludeDir, from its include lines. Read once a build, as a large
+   //  program's __boot__.cpp includes more than a thousand
+   public function dependOnIncludes(inIncludeDir:String)
+   {
+      if (mIncludesRead)
+         return;
+      mIncludesRead = true;
+      var source = mDir + mName;
+      if (!FileSystem.exists(source))
+         return;
+      var listed = new Map<String,Bool>();
+      for(depend in mDepends)
+         listed.set(depend, true);
+      var include = ~/^[ \t]*#[ \t]*include[ \t]*[<"]([^>"]+)[>"]/;
+      for(line in sys.io.File.getContent(source).split("\n"))
+      {
+         if (include.match(line))
+         {
+            var header = inIncludeDir + include.matched(1);
+            if (!listed.exists(header) && FileSystem.exists(header))
+            {
+               listed.set(header, true);
+               mDepends.push(header);
+            }
+         }
+      }
    }
 
    public static function getFileHash(inName:String,localCache:Map<String,String>)
