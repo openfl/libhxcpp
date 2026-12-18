@@ -499,6 +499,20 @@ class BuildTool
 
          group.preBuild();
 
+         // Haxe lists as depends of __boot__.cpp only the headers of the enums
+         //  it boots, though it includes every type's header. Under dll_export
+         //  every class is dllexport, and MSVC then compiles each included
+         //  class's vftable into __boot__.obj too: when a change to a class kept
+         //  the table's size, the linker could take that stale copy over the
+         //  class's own. So the headers it includes from the group's include
+         //  folder are its depends, for the date check and the compile cache
+         if (group.mId=="haxe")
+         {
+            var boot = group.find("src/__boot__.cpp");
+            if (boot!=null)
+               boot.dependOnIncludes("include/");
+         }
+
          var to_be_compiled = new Array<File>();
 
          var cached = useCache && mCompiler.createCompilerVersion();
