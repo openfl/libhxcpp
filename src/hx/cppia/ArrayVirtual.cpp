@@ -296,9 +296,15 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
       return Dynamic( runObject(ctx) );
    }
 
+   // Only the calls that give an Int may go through runInt: an element, or
+   //  what pop and shift give, read as an Int lost its fraction and any value
+   //  past the Int range. A null is 0, as a Dynamic read as a Float is
    Float runFloat(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
-      return runInt(ctx);
+      if (inlineGetType()==etInt)
+         return runInt(ctx);
+      hx::Object *obj = runObject(ctx);
+      return obj ? obj->__ToDouble() : 0.0;
    }
 
 
