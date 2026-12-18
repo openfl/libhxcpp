@@ -150,7 +150,15 @@ class File
      }
    }
 
-   public function isOutOfDate(inObj:String, ?dependDebug:String->Void)
+   // What the object is compiled from, whose times it is compared with
+   public function getInputs():Array<String>
+   {
+      return mGroup.mNewestFiles.concat([mDir+mName]).concat(mDepends);
+   }
+
+   // inNamedByContent: the object is in the compile cache, named by what it
+   //  is compiled from, so one with an input's time is of that input
+   public function isOutOfDate(inObj:String, ?dependDebug:String->Void, inNamedByContent = false)
    {
       if (!FileSystem.exists(inObj))
       {
@@ -158,7 +166,9 @@ class File
       }
 
       var obj_stamp = FileSystem.stat(inObj).mtime.getTime();
-      if (mGroup.isOutOfDate(obj_stamp))
+      // Inputs with the object's time, which may have been written after it
+      var tied = inNamedByContent ? null : new Array<String>();
+      if (mGroup.isOutOfDate(obj_stamp, tied))
       {
          if (dependDebug!=null)
             dependDebug(mName + "  - whole group is out of date " + mGroup.getNewestFile() + " " + obj_stamp + " < " + mGroup.mNewest);
@@ -178,6 +188,8 @@ class File
             dependDebug(mName + ' - stamped $obj_stamp < $source_stamp');
          return true;
       }
+      if (obj_stamp == source_stamp && tied!=null)
+         tied.push(source_name);
       for(depend in mDepends)
       {
          if (!FileSystem.exists(depend))
@@ -192,6 +204,14 @@ class File
                dependDebug(mName + ' - depend $obj_stamp < $dependTime');
             return true;
          }
+         if (dependTime == obj_stamp && tied!=null)
+            tied.push(depend);
+      }
+      if (tied!=null && !SameSecond.holds(SameSecond.readObjRecord(inObj), tied))
+      {
+         if (dependDebug!=null)
+            dependDebug(mName + ' - not what its object was compiled from, with its time $obj_stamp: ' + tied.join(" "));
+         return true;
       }
       return false;
    }
