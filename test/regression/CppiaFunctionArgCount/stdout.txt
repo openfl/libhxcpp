@@ -1,0 +1,180 @@
+-- compiled
+method 0: 0
+method 1: 1
+method 2: 2
+method 5: 5
+method 6: 6
+method 7: 7
+method with optional arguments: 3
+method closed over inside its class: 1
+local function using this: 2
+method of an interface: 3
+overriding method: 2
+inherited method: 5
+dynamic method: 1
+dynamic method set: 1
+static 0: 0
+static 2: 2
+static 6: 6
+local 0: 0
+local 1 capturing: 1
+local 5: 5
+local 6: 6
+local 7: 7
+named local 3: 3
+local with optional arguments: 3
+arrow 1: 1
+typed variable: 2
+bound first: 1
+bound second: 1
+bound all: 0
+Reflect.field method 2: 2
+Reflect.field method 7: 7
+Reflect.field static 2: 2
+Reflect.field object's function: 3
+Reflect.getProperty method 1: 1
+enum constructor 2: 2
+enum constructor 0: -1
+host class from: host
+host method 2: 2
+host static 1: 1
+Reflect.field host method 2: 2
+override of a host method: 2
+host method inherited: 1
+own method of a host subclass: 0
+Std.string: 1
+Math.max: 2
+String method 1: 1
+Array method 1: 1
+Reflect.makeVarArgs: -1
+null: -1
+Int: -1
+Float: -1
+Bool: -1
+String: -1
+object: -1
+array: -1
+class: -1
+enum value: -1
+instance: -1
+call after count: 7
+-- script, JIT off
+method 0: 0
+method 1: 1
+method 2: 2
+method 5: 5
+method 6: 6
+method 7: 7
+method with optional arguments: 3
+method closed over inside its class: 1
+local function using this: 2
+method of an interface: 3
+overriding method: 2
+inherited method: 5
+dynamic method: 1
+dynamic method set: 1
+static 0: 0
+static 2: 2
+static 6: 6
+local 0: 0
+local 1 capturing: 1
+local 5: 5
+local 6: 6
+local 7: 7
+named local 3: 3
+local with optional arguments: 3
+arrow 1: 1
+typed variable: 2
+bound first: 1
+bound second: 1
+bound all: 0
+Reflect.field method 2: 2
+Reflect.field method 7: 7
+Reflect.field static 2: 2
+Reflect.field object's function: 3
+Reflect.getProperty method 1: 1
+enum constructor 2: 2
+enum constructor 0: -1
+host class from: host
+host method 2: 2
+host static 1: 1
+Reflect.field host method 2: 2
+override of a host method: 2
+host method inherited: 1
+own method of a host subclass: 0
+Std.string: 1
+Math.max: 2
+String method 1: 1
+Array method 1: 1
+Reflect.makeVarArgs: -1
+null: -1
+Int: -1
+Float: -1
+Bool: -1
+String: -1
+object: -1
+array: -1
+class: -1
+enum value: -1
+instance: -1
+call after count: 7
+-- script, JIT on
+method 0: 0
+method 1: 1
+method 2: 2
+method 5: 5
+method 6: 6
+method 7: 7
+method with optional arguments: 3
+method closed over inside its class: 1
+local function using this: 2
+method of an interface: 3
+overriding method: 2
+inherited method: 5
+dynamic method: 1
+dynamic method set: 1
+static 0: 0
+static 2: 2
+static 6: 6
+local 0: 0
+local 1 capturing: 1
+local 5: 5
+local 6: 6
+local 7: 7
+named local 3: 3
+local with optional arguments: 3
+arrow 1: 1
+typed variable: 2
+bound first: 1
+bound second: 1
+bound all: 0
+Reflect.field method 2: 2
+Reflect.field method 7: 7
+Reflect.field static 2: 2
+Reflect.field object's function: 3
+Reflect.getProperty method 1: 1
+enum constructor 2: 2
+enum constructor 0: -1
+host class from: host
+host method 2: 2
+host static 1: 1
+Reflect.field host method 2: 2
+override of a host method: 2
+host method inherited: 1
+own method of a host subclass: 0
+Std.string: 1
+Math.max: 2
+String method 1: 1
+Array method 1: 1
+Reflect.makeVarArgs: -1
+null: -1
+Int: -1
+Float: -1
+Bool: -1
+String: -1
+object: -1
+array: -1
+class: -1
+enum value: -1
+instance: -1
+call after count: 7

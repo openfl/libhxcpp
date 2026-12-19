@@ -24,6 +24,22 @@ namespace hx
 #endif
    };
 
+#if (HXCPP_API_LEVEL<500)
+   template<typename T> struct LocalRunArgs;
+   template<typename R, typename C, typename... TArgs>
+   struct LocalRunArgs<R (C::*)(TArgs...)> { enum { count = (int)sizeof...(TArgs) }; };
+
+   // The closure HX_BEGIN_DEFAULT_FUNC makes for a dynamic method's default,
+   //  T being the closure itself. Haxe writes no HXARGC for one, as it does for a
+   //  local function, so its count comes from its _hx_run. Read in a function body,
+   //  T is complete there; an HXARGC in T would still take its place
+   template<typename T>
+   struct DefaultFunc : public hx::Object
+   {
+      int __ArgCount() const HXCPP_OVERRIDE { return LocalRunArgs<decltype(&T::_hx_run)>::count; }
+   };
+#endif
+
 #if (HXCPP_API_LEVEL>=500)
 
     template<typename T1>
