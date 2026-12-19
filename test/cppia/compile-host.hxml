@@ -5,6 +5,7 @@ OptionalToString
 -D HXCPP_GC_GENERATIONAL
 -D dll_export=host_classes.info
 -L utest
+-L hxcpp
 --dce no
 --cpp bin
 -D HXCPP_CATCH_SEGV

@@ -173,7 +173,7 @@ HX_SCRIPT_CALL_ENTRY(class,func)
 #else
     #define HX_BEGIN_DEFAULT_FUNC(name,t0) \
 	    namespace { \
-       struct name : public ::hxNS::Object { int __GetType() const HXCPP_OVERRIDE { return vtFunction; } \
+       struct name : public ::hxNS::DefaultFunc<name> { int __GetType() const HXCPP_OVERRIDE { return vtFunction; } \
        HX_IS_INSTANCE_OF enum { _hx_ClassId = ::hxNS::clsIdClosure }; \
        ::hxNS::ObjectPtr<t0> __this; \
        name(::hxNS::ObjectPtr<t0> __0 = ::NS::null()) : __this(__0) {} \

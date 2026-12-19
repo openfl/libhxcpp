@@ -605,6 +605,11 @@ CppiaExpr *createGlobalBuiltin(CppiaExpr *src, String function, Expressions &ioE
       if (ioExpressions.size()==0)
          return new ObjectBuiltin0<cpp::Int64,__time_stamp_ms>(src,ioExpressions);
    }
+   if (function==HX_CSTRING("__hxcpp_function_arg_count") )
+   {
+      if (ioExpressions.size()==1)
+         return new IntBuiltin1<Dynamic,__hxcpp_function_arg_count>(src,ioExpressions);
+   }
    if (function==HX_CSTRING("__hxcpp_thread_create") )
    {
       if (ioExpressions.size()==1)
