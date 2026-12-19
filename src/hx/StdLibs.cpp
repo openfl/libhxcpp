@@ -1498,6 +1498,16 @@ Dynamic __hxcpp_create_var_args(Dynamic &inArrayFunc)
    return Dynamic(new hx::VarArgFunc(inArrayFunc));
 }
 
+// hxcpp.FunctionArgs.count, and cppia's builtin of the same name. A value that is
+//  not a function gives -1 even where its class answers __ArgCount
+int __hxcpp_function_arg_count(Dynamic inFunction)
+{
+   hx::Object *function = inFunction.mPtr;
+   if (!function || function->__GetType()!=vtFunction)
+      return -1;
+   return function->__ArgCount();
+}
+
 // --- CFFI helpers ------------------------------------------------------------------
 
 

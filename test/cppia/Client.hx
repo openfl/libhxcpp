@@ -86,6 +86,32 @@ class ClientBoolField {
    public function new() {}
 }
 
+class ClientArgCounts {
+
+   public function new() {}
+
+   public function two(a:Int, b:Int):Int return a + b;
+
+   public static function three(a:Int, b:Int, c:Int):Int return a + b + c;
+
+   // Read in the script, of its own functions and of the host's
+   public static function counts():Array<Int> {
+      final self = new ClientArgCounts();
+      final captured = 1;
+      return [
+         hxcpp.FunctionArgs.count(self.two),
+         hxcpp.FunctionArgs.count(three),
+         hxcpp.FunctionArgs.count(function(a:Int) return a + captured),
+         hxcpp.FunctionArgs.count(Reflect.field(self, "two")),
+         hxcpp.FunctionArgs.count(new Common().dummyMethodArg),
+         hxcpp.FunctionArgs.count(Common.incrementCount),
+         hxcpp.FunctionArgs.count(Reflect.makeVarArgs(args -> args.length)),
+         hxcpp.FunctionArgs.count(self),
+         hxcpp.FunctionArgs.count(null),
+      ];
+   }
+}
+
 class ClientJitConvert {
 
    public static function subtractToString():String {

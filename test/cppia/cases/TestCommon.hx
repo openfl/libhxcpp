@@ -149,6 +149,19 @@ class TestCommon extends Test {
     }
 
     @:depends(testStatus)
+    function testFunctionArgCounts() {
+        final cls = Type.resolveClass('ClientArgCounts');
+
+        if (Assert.notNull(cls, 'Unable to resolve ClientArgCounts')) {
+            Assert.same([2, 3, 1, 2, 1, 0, -1, -1, -1], Reflect.callMethod(cls, Reflect.field(cls, 'counts'), []), 'Counts read in the script');
+
+            final obj = Type.createInstance(cls, []);
+            Assert.equals(2, hxcpp.FunctionArgs.count(Reflect.field(obj, 'two')), 'A script method read in the host');
+            Assert.equals(3, hxcpp.FunctionArgs.count(Reflect.field(cls, 'three')), 'A script static read in the host');
+        }
+    }
+
+    @:depends(testStatus)
     function testBoolMemberStorage() {
         final cls = Type.resolveClass('ClientBoolField');
 
