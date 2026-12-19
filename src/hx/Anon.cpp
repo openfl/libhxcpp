@@ -2,6 +2,7 @@
 #undef RegisterClass
 
 bool __string_hash_query(Dynamic &ioHash,const String &inKey,Dynamic &outValue);
+Array<String> __string_hash_keys_in_order(Dynamic &ioHash);
 
 namespace hx
 {
@@ -49,7 +50,7 @@ void FieldMapSet(FieldMap *inMap, const String &inName, const Dynamic &inValue)
 
 void FieldMapAppendFields(FieldMap *inMap,Array<String> &outFields)
 {
-   Array<String> keys = __string_hash_keys(*inMap);
+   Array<String> keys = __string_hash_keys_in_order(*inMap);
    if (outFields->length==0)
       outFields = keys;
    else
@@ -398,16 +399,19 @@ String Anon_obj::toString()
    }
 }
 
+// A literal's fields first, in the order of its fixed fields, which the
+//  generated code sorts by hash, then the fields added at run time in the order
+//  they were first added. A field deleted and added again goes to the end
 void Anon_obj::__GetFields(Array<String> &outFields)
 {
-   if (mFields.mPtr)
-      outFields = __string_hash_keys(mFields);
    if (mFixedFields>0)
    {
       VariantKey *fixed = getFixed();
       for(int i=0;i<mFixedFields;i++)
          outFields->push( fixed[i].key );
    }
+   if (mFields.mPtr)
+      FieldMapAppendFields(&mFields, outFields);
 }
 
 
