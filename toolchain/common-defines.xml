@@ -44,6 +44,8 @@
  <flag value="-DHXCPP_DLL_EXPORT" if="dll_export||dll_link" tag="haxe" />
  <flag value="-DHXCPP_SCRIPTABLE" if="scriptable" tag="haxe" />
  <flag value="-DHXCPP_CPPIA_STACK_SIZE=${HXCPP_CPPIA_STACK_SIZE}" if="HXCPP_CPPIA_STACK_SIZE" tag="haxe" />
+ <!-- For a test: how many keys a map numbers in their order before it numbers them again -->
+ <flag value="-DHXCPP_HASH_ORDER_LIMIT=${HXCPP_HASH_ORDER_LIMIT}" if="HXCPP_HASH_ORDER_LIMIT" tag="haxe" />
  <flag value="-DHXCPP_SINGLE_THREADED_APP" if="HXCPP_SINGLE_THREADED_APP" tag="haxe" />
  <flag value="-DHXCPP_PTHREAD_FAST_TLS" if="HXCPP_PTHREAD_FAST_TLS" tag="haxe" />
  <flag value='-DHX_SMART_STRINGS' if="hxcpp_smart_strings" tag="haxe" />

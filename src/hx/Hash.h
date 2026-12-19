@@ -1,5 +1,8 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <algorithm>
+#include <vector>
 
 #ifdef HXCPP_TELEMETRY
 extern void __hxt_new_hash(void* obj, int size);
@@ -118,6 +121,15 @@ public:
    TInt64Element<VALUE> *next;
 };
 
+// What a string element keeps beside its key: the key's hash and, where the
+//  values are Dynamic, as an object's fields added at run time are, the order
+//  the key was added in, which Reflect.fields gives. On 64-bit the order fills
+//  the padding between the hash and the value, so the element keeps its size
+template<typename VALUE>
+struct TStringKeyInfo { unsigned int hash; };
+template<>
+struct TStringKeyInfo<Dynamic> { unsigned int hash; unsigned int order; };
+
 // An string element gets hash from string or calculates it
 template<typename VALUE>
 struct TStringElement
@@ -140,17 +152,40 @@ public:
    inline void  setKey(String inKey, unsigned int inHash)
    {
       key = inKey;
-      hash = inHash;
+      info.hash = inHash;
    }
-   inline unsigned int getHash() { return hash; }
+   inline unsigned int getHash() { return info.hash; }
 
    // With value first, an Int value and the hash each left 4 bytes of
    //  padding: 40 bytes on 64-bit where 32 hold the same fields
    Key                    key;
-   unsigned int           hash;
+   TStringKeyInfo<VALUE>  info;
    Value                  value;
    TStringElement<VALUE>  *next;
 };
+
+// Which elements keep the order their keys were added in
+template<typename ELEMENT>
+struct KeyOrder
+{
+   enum { Kept = 0 };
+   static inline void set(ELEMENT &, unsigned int) { }
+   static inline unsigned int get(const ELEMENT &) { return 0; }
+};
+template<>
+struct KeyOrder< TStringElement<Dynamic> >
+{
+   enum { Kept = 1 };
+   static inline void set(TStringElement<Dynamic> &ioElement, unsigned int inOrder) { ioElement.info.order = inOrder; }
+   static inline unsigned int get(const TStringElement<Dynamic> &inElement) { return inElement.info.order; }
+};
+
+// How many orders a map gives out before it numbers its keys again from 0,
+//  which takes 4 billion keys added. A test sets a lower limit to see it done
+#ifndef HXCPP_HASH_ORDER_LIMIT
+#define HXCPP_HASH_ORDER_LIMIT 0xffffffffu
+#endif
+static const unsigned int HashOrderLimit = HXCPP_HASH_ORDER_LIMIT;
 
 
 struct TWeakStringSet
@@ -428,6 +463,10 @@ struct Hash : public HashBase< typename ELEMENT::Key >
    //  under: one that allocates, as converting the map does, can let it run
    unsigned short walks;
 
+   // The order the next key added takes, where KeyOrder keeps one. In what
+   //  was padding after walks, so the map keeps its size
+   unsigned int nextOrder;
+
    // An insert that walks this many entries switches to the mixed hash. With
    // a good hash and load <= 1 a chain this long practically never happens.
    enum { MIX_CHAIN_LIMIT = 16 };
@@ -439,6 +478,7 @@ struct Hash : public HashBase< typename ELEMENT::Key >
       bucketsOversized = false;
       mixIntKeys = false;
       walks = 0;
+      nextOrder = 0;
       if (ELEMENT::WeakKeys && Element::ManageKeys)
          RegisterWeakHash(this);
    }
@@ -907,6 +947,8 @@ struct Hash : public HashBase< typename ELEMENT::Key >
       if (IgnoreHash)
          hash = keyHash(inKey);
       el->setKey(inKey,hash);
+      if (KeyOrder<Element>::Kept)
+         KeyOrder<Element>::set(*el, takeOrder());
       CopyValue(el->value,inValue);
       el->next = bucket[hash&mask];
       bucket[hash&mask] = el;
@@ -933,6 +975,129 @@ struct Hash : public HashBase< typename ELEMENT::Key >
       size = 0;
       mask = 0;
       bucketCount = 0;
+      nextOrder = 0;
+   }
+
+   static inline unsigned int orderOf(const Element *inElement) { return KeyOrder<Element>::get(*inElement); }
+
+   struct OrderLess
+   {
+      bool operator()(const Element *a, const Element *b) const { return orderOf(a) < orderOf(b); }
+   };
+
+   // The elements in the buckets, as they come, into outElements, up to inMax
+   int collectElements(Element **outElements, int inMax)
+   {
+      int n = 0;
+      for(int b=0;b<bucketCount;b++)
+         for(Element *el = bucket[b]; el && n<inMax; el = el->next)
+            outElements[n++] = el;
+      return n;
+   }
+
+   // Puts the elements in order and numbers them again from 0, so that the
+   //  orders are dense again after many keys were deleted
+   void sortAndRenumber(Element **ioElements, int inCount)
+   {
+      std::sort(ioElements, ioElements+inCount, OrderLess());
+      for(int i=0;i<inCount;i++)
+         KeyOrder<Element>::set(*ioElements[i], (unsigned int)i);
+      nextOrder = (unsigned int)inCount;
+   }
+
+   inline unsigned int takeOrder()
+   {
+      if (nextOrder>=HashOrderLimit)
+         renumberOrders();
+      return nextOrder++;
+   }
+
+   // Once the orders run out. TSet calls it for an element it has counted in
+   //  size but not yet linked
+   void renumberOrders()
+   {
+      std::vector<Element *> elements(size+1);
+      sortAndRenumber(elements.data(), collectElements(elements.data(), size));
+   }
+
+   // The keys in the order they were first added, for a map that keeps it.
+   //  Each key added takes the next order. With no key deleted since, the keys
+   //  hold the last orders given out, one each, so one walk puts each key in
+   //  its place in the list. Else each element is put in a place by its order,
+   //  where they are among the last 2 orders for each key, and past that they
+   //  are sorted and numbered again
+   Array<Key> keysInOrder()
+   {
+      int count = getSize();
+      Array<Key> result = Array<Key>(count,count);
+      if (count==0)
+         return result;
+
+      // The elements are taken after the array is allocated, and used before
+      //  anything else is, so no collection runs between
+      if (nextOrder>=(unsigned int)count)
+      {
+         unsigned int first = nextOrder - count;
+         bool dense = true;
+         for(int b=0;b<bucketCount && dense;b++)
+            for(Element *el = bucket[b]; el; el = el->next)
+            {
+               unsigned int at = orderOf(el) - first;
+               if (at>=(unsigned int)count)
+               {
+                  dense = false;
+                  break;
+               }
+               result->__unsafe_set(at, el->key);
+            }
+         if (dense)
+            return result;
+      }
+
+      unsigned int room = (unsigned int)count*2;
+      unsigned int first = nextOrder>room ? nextOrder-room : 0;
+      unsigned int span = nextOrder - first;
+      enum { OnStack = 128 };
+      Element *onStack[OnStack];
+      std::vector<Element *> onHeap;
+      Element **places = onStack;
+      if (span>OnStack)
+      {
+         onHeap.resize(span);
+         places = onHeap.data();
+      }
+      else
+         memset(places, 0, span*sizeof(Element *));
+
+      bool placed = true;
+      for(int b=0;b<bucketCount && placed;b++)
+         for(Element *el = bucket[b]; el; el = el->next)
+         {
+            unsigned int order = orderOf(el);
+            if (order<first || order>=nextOrder)
+            {
+               placed = false;
+               break;
+            }
+            places[order-first] = el;
+         }
+
+      int at = 0;
+      if (placed)
+      {
+         for(unsigned int p=0;p<span;p++)
+            if (places[p])
+               result->__unsafe_set(at++, places[p]->key);
+      }
+      else
+      {
+         std::vector<Element *> elements(count);
+         int n = collectElements(elements.data(), count);
+         sortAndRenumber(elements.data(), n);
+         for(int i=0;i<n;i++)
+            result->__unsafe_set(at++, elements[i]->key);
+      }
+      return result;
    }
 
 

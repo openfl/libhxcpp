@@ -173,6 +173,22 @@ class TestCommon extends Test {
         }
     }
 
+    @:depends(testStatus)
+    function testFieldOrder() {
+        final cls = Type.resolveClass('ClientFieldOrder');
+
+        if (Assert.notNull(cls, 'Unable to resolve ClientFieldOrder')) {
+            Assert.same(['c', 'b', 'd', 'a'], Reflect.callMethod(cls, Reflect.field(cls, 'fields'), []), 'Fields listed in the script');
+
+            final made:Dynamic = Reflect.callMethod(cls, Reflect.field(cls, 'made'), []);
+            Assert.same(['c', 'b', 'd', 'a'], Reflect.fields(made), 'Fields of a script object listed in the host');
+            made.e = 7;
+            Reflect.deleteField(made, 'c');
+            Assert.same(['b', 'd', 'a', 'e'], Reflect.fields(made), 'Fields the host added and deleted');
+            Assert.same(['b', 'd', 'a', 'e'], Reflect.fields(Reflect.copy(made)), 'Fields of a copy');
+        }
+    }
+
     function callConvert(name:String):Dynamic {
         final cls = Type.resolveClass('ClientJitConvert');
 

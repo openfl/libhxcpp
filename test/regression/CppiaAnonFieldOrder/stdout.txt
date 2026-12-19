@@ -1,0 +1,113 @@
+-- compiled
+added: c,a,b
+set again: c,a,b
+Reflect.setField: c,a,b,d
+deleteField c: true
+deleteField c again: false
+hasField c: false, a: true
+deleted: a,b,d
+added again: a,b,d,c
+values: 20,3,4,30
+empty: 
+null: 
+one field: only
+one field deleted: 
+after the last was deleted: only,next
+literal: x,y,z then w,v
+literal set again: x,y,z then w,v
+literal field deleted: x,z then w,v
+literal field added again: x,z then w,v,y
+literal values: x 30, y 6, z 1, w 4, v 5
+1 fields in the order added: true, values true, middle moved to the end: true
+2 fields in the order added: true, values true, middle moved to the end: true
+127 fields in the order added: true, values true, middle moved to the end: true
+128 fields in the order added: true, values true, middle moved to the end: true
+129 fields in the order added: true, values true, middle moved to the end: true
+300 fields in the order added: true, values true, middle moved to the end: true
+60 fields, 1 in 3 deleted and added again: true, count 60, value k11!
+100 fields, 1 in 2 deleted and added again: true, count 100, value k11!
+Reflect.copy: a,b,d,c
+copy values: 20,3,4,30
+copy is apart: false 20
+copy of a literal lists as it: true
+Json.parse: b,a,c
+Json.parse inner: y,x
+Json.stringify: {"a":20,"b":3,"d":4,"c":30}
+DynamicAccess keys: two,one,three
+model of 3000 steps: 0 mismatches
+-- script, JIT off
+added: c,a,b
+set again: c,a,b
+Reflect.setField: c,a,b,d
+deleteField c: true
+deleteField c again: false
+hasField c: false, a: true
+deleted: a,b,d
+added again: a,b,d,c
+values: 20,3,4,30
+empty: 
+null: 
+one field: only
+one field deleted: 
+after the last was deleted: only,next
+literal: x,y,z then w,v
+literal set again: x,y,z then w,v
+literal field deleted: x,z then w,v
+literal field added again: x,z then w,v,y
+literal values: x 30, y 6, z 1, w 4, v 5
+script literal: z,y,x
+1 fields in the order added: true, values true, middle moved to the end: true
+2 fields in the order added: true, values true, middle moved to the end: true
+127 fields in the order added: true, values true, middle moved to the end: true
+128 fields in the order added: true, values true, middle moved to the end: true
+129 fields in the order added: true, values true, middle moved to the end: true
+300 fields in the order added: true, values true, middle moved to the end: true
+60 fields, 1 in 3 deleted and added again: true, count 60, value k11!
+100 fields, 1 in 2 deleted and added again: true, count 100, value k11!
+Reflect.copy: a,b,d,c
+copy values: 20,3,4,30
+copy is apart: false 20
+copy of a literal lists as it: true
+Json.parse: b,a,c
+Json.parse inner: y,x
+Json.stringify: {"a":20,"b":3,"d":4,"c":30}
+DynamicAccess keys: two,one,three
+model of 3000 steps: 0 mismatches
+-- script, JIT on
+added: c,a,b
+set again: c,a,b
+Reflect.setField: c,a,b,d
+deleteField c: true
+deleteField c again: false
+hasField c: false, a: true
+deleted: a,b,d
+added again: a,b,d,c
+values: 20,3,4,30
+empty: 
+null: 
+one field: only
+one field deleted: 
+after the last was deleted: only,next
+literal: x,y,z then w,v
+literal set again: x,y,z then w,v
+literal field deleted: x,z then w,v
+literal field added again: x,z then w,v,y
+literal values: x 30, y 6, z 1, w 4, v 5
+script literal: z,y,x
+1 fields in the order added: true, values true, middle moved to the end: true
+2 fields in the order added: true, values true, middle moved to the end: true
+127 fields in the order added: true, values true, middle moved to the end: true
+128 fields in the order added: true, values true, middle moved to the end: true
+129 fields in the order added: true, values true, middle moved to the end: true
+300 fields in the order added: true, values true, middle moved to the end: true
+60 fields, 1 in 3 deleted and added again: true, count 60, value k11!
+100 fields, 1 in 2 deleted and added again: true, count 100, value k11!
+Reflect.copy: a,b,d,c
+copy values: 20,3,4,30
+copy is apart: false 20
+copy of a literal lists as it: true
+Json.parse: b,a,c
+Json.parse inner: y,x
+Json.stringify: {"a":20,"b":3,"d":4,"c":30}
+DynamicAccess keys: two,one,three
+model of 3000 steps: 0 mismatches

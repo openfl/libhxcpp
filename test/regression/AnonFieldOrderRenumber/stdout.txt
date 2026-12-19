@@ -1,0 +1,26 @@
+five: e,d,c,b,a
+moved e: d,c,b,a,e
+moved d: c,b,a,e,d
+moved c: b,a,e,d,c
+moved b: a,e,d,c,b
+moved a: e,d,c,b,a
+moved e: d,c,b,a,e
+moved d: c,b,a,e,d
+moved c: b,a,e,d,c
+moved b: a,e,d,c,b
+moved a: e,d,c,b,a
+moved e: d,c,b,a,e
+moved d: c,b,a,e,d
+moved c: b,a,e,d,c
+moved b: a,e,d,c,b
+moved a: e,d,c,b,a
+moved e: d,c,b,a,e
+moved d: c,b,a,e,d
+moved c: b,a,e,d,c
+moved b: a,e,d,c,b
+moved a: e,d,c,b,a
+twelve, past the limit: w11,w10,w9,w8,w7,w6,w5,w4,w3,w2,w1,w0
+w6 moved: w11,w10,w9,w8,w7,w5,w4,w3,w2,w1,w0,w6
+w6 99, w11 0, w0 11
+model of 3000 steps: 0 mismatches
+model of 3000 steps: 0 mismatches

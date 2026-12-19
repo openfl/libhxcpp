@@ -899,6 +899,18 @@ Array<String> __string_hash_keys(Dynamic &ioHash)
    return hash->keys();
 }
 
+// An object's fields added at run time, in the order they were first added. Its
+//  field map holds Dynamic values from the first field on, so it keeps that order
+Array<String> __string_hash_keys_in_order(Dynamic &ioHash)
+{
+   StringHashBase *hash = static_cast<StringHashBase *>(ioHash.GetPtr());
+   if (!hash)
+      return Array_obj<String>::__new();
+   if (hash->store==hashObject)
+      return static_cast<StringHashObject *>(hash)->keysInOrder();
+   return hash->keys();
+}
+
 Dynamic __string_hash_values(Dynamic &ioHash)
 {
    StringHashBase *hash = static_cast<StringHashBase *>(ioHash.GetPtr());
