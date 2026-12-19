@@ -1,0 +1,225 @@
+-- compiled
+true float <: false
+true float ==: true
+true float >=: true
+true float +: 1.5
+true float * float: 2
+true float /: 0.25
+true float negated: -0.5
+true float +=: 3
+true int <: false
+true int +: 4
+true int + wraps: -2147483648
+true int *: 2147483645
+true int %: 1
+true int /: 1.5
+true int <<: 12
+true int == float: true
+true string <: false
+true string +: b1
+true string ==: true
+true bool boxed: false TBool
+true bool field: false TBool
+true bool from blocks: false TBool -6
+true bool from blocks set by name: false TBool -4 TInt
+true set by name: false TBool 3 TInt 0.5 TFloat
+true bool ==: false
+true int or float: 3 false 4
+true int or object: 3 TInt
+true int or null: 3 false
+true string or null: null true
+true float or bool: 0.5 TFloat
+true nested: true
+true switch float: 0.5 false
+true switch int: 4
+true switch bool: false TBool
+true switch mixed: 3
+true switch on an enum: 1
+true statements: 1 1
+false float <: true
+false float ==: false
+false float >=: false
+false float +: -1.25
+false float * float: -4.5
+false float /: -1.125
+false float negated: 2.25
+false float +=: -9
+false int <: true
+false int +: -6
+false int + wraps: -6
+false int *: -14
+false int %: -1
+false int /: -3.5
+false int <<: -28
+false int == float: false
+false string <: true
+false string +: a2
+false string ==: false
+false bool boxed: true TBool
+false bool field: true TBool
+false bool from blocks: true TBool -8
+false bool from blocks set by name: true TBool -10 TInt
+false set by name: true TBool -7 TInt -2.25 TFloat
+false bool ==: false
+false int or float: 0.5 true 1.5
+false int or object: three TClass(String)
+false int or null: null true
+false string or null: s false
+false float or bool: false TBool
+false nested: false
+false switch float: -2.25 true
+false switch int: -6
+false switch bool: true TBool
+false switch mixed: five
+false switch on an enum: -4.5
+false statements: 0 0
+-- script, JIT off
+true float <: false
+true float ==: true
+true float >=: true
+true float +: 1.5
+true float * float: 2
+true float /: 0.25
+true float negated: -0.5
+true float +=: 3
+true int <: false
+true int +: 4
+true int + wraps: -2147483648
+true int *: 2147483645
+true int %: 1
+true int /: 1.5
+true int <<: 12
+true int == float: true
+true string <: false
+true string +: b1
+true string ==: true
+true bool boxed: false TBool
+true bool field: false TBool
+true bool from blocks: false TBool -6
+true bool from blocks set by name: false TBool -4 TInt
+true set by name: false TBool 3 TInt 0.5 TFloat
+true bool ==: false
+true int or float: 3 false 4
+true int or object: 3 TInt
+true int or null: 3 false
+true string or null: null true
+true float or bool: 0.5 TFloat
+true nested: true
+true switch float: 0.5 false
+true switch int: 4
+true switch bool: false TBool
+true switch mixed: 3
+true switch on an enum: 1
+true statements: 1 1
+false float <: true
+false float ==: false
+false float >=: false
+false float +: -1.25
+false float * float: -4.5
+false float /: -1.125
+false float negated: 2.25
+false float +=: -9
+false int <: true
+false int +: -6
+false int + wraps: -6
+false int *: -14
+false int %: -1
+false int /: -3.5
+false int <<: -28
+false int == float: false
+false string <: true
+false string +: a2
+false string ==: false
+false bool boxed: true TBool
+false bool field: true TBool
+false bool from blocks: true TBool -8
+false bool from blocks set by name: true TBool -10 TInt
+false set by name: true TBool -7 TInt -2.25 TFloat
+false bool ==: false
+false int or float: 0.5 true 1.5
+false int or object: three TClass(String)
+false int or null: null true
+false string or null: s false
+false float or bool: false TBool
+false nested: false
+false switch float: -2.25 true
+false switch int: -6
+false switch bool: true TBool
+false switch mixed: five
+false switch on an enum: -4.5
+false statements: 0 0
+-- script, JIT on
+true float <: false
+true float ==: true
+true float >=: true
+true float +: 1.5
+true float * float: 2
+true float /: 0.25
+true float negated: -0.5
+true float +=: 3
+true int <: false
+true int +: 4
+true int + wraps: -2147483648
+true int *: 2147483645
+true int %: 1
+true int /: 1.5
+true int <<: 12
+true int == float: true
+true string <: false
+true string +: b1
+true string ==: true
+true bool boxed: false TBool
+true bool field: false TBool
+true bool from blocks: false TBool -6
+true bool from blocks set by name: false TBool -4 TInt
+true set by name: false TBool 3 TInt 0.5 TFloat
+true bool ==: false
+true int or float: 3 false 4
+true int or object: 3 TInt
+true int or null: 3 false
+true string or null: null true
+true float or bool: 0.5 TFloat
+true nested: true
+true switch float: 0.5 false
+true switch int: 4
+true switch bool: false TBool
+true switch mixed: 3
+true switch on an enum: 1
+true statements: 1 1
+false float <: true
+false float ==: false
+false float >=: false
+false float +: -1.25
+false float * float: -4.5
+false float /: -1.125
+false float negated: 2.25
+false float +=: -9
+false int <: true
+false int +: -6
+false int + wraps: -6
+false int *: -14
+false int %: -1
+false int /: -3.5
+false int <<: -28
+false int == float: false
+false string <: true
+false string +: a2
+false string ==: false
+false bool boxed: true TBool
+false bool field: true TBool
+false bool from blocks: true TBool -8
+false bool from blocks set by name: true TBool -10 TInt
+false set by name: true TBool -7 TInt -2.25 TFloat
+false bool ==: false
+false int or float: 0.5 true 1.5
+false int or object: three TClass(String)
+false int or null: null true
+false string or null: s false
+false float or bool: false TBool
+false nested: false
+false switch float: -2.25 true
+false switch int: -6
+false switch bool: true TBool
+false switch mixed: five
+false switch on an enum: -4.5
+false statements: 0 0

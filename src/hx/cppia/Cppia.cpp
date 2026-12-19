@@ -48,6 +48,39 @@ int gLastRet = etVoid;
 
 static bool isNumeric(ExprType t) { return t==etInt || t==etFloat; }
 
+// The type of the value one of several expressions gives, as a conditional or a
+//  switch does: their type where they all give an Int, a Float or a String, so an
+//  operator on it takes its typed form, and else an Object, as an expression's
+//  type is by default. An Int that is a Bool boxes as a Bool, so they must all be
+//  Bools, or none
+struct ValueTypeOf
+{
+   ExprType type;
+   bool isBool;
+   bool first;
+
+   ValueTypeOf() : type(etObject), isBool(false), first(true) { }
+
+   void add(CppiaExpr *inExpr)
+   {
+      ExprType t = inExpr->getType();
+      bool b = t==etInt && inExpr->isBoolInt();
+      if (t!=etInt && t!=etFloat && t!=etString)
+         t = etObject;
+      if (first)
+      {
+         type = t;
+         isBool = b;
+         first = false;
+      }
+      else if (t!=type || b!=isBool)
+      {
+         type = etObject;
+         isBool = false;
+      }
+   }
+};
+
 
 void cppiaClassMark(CppiaClassInfo *inClass,hx::MarkContext *__inCtx);
 void cppiaClassVisit(CppiaClassInfo *inClass,hx::VisitContext *__inCtx);
@@ -439,6 +472,7 @@ struct BlockCallable : public ScriptCallable
    }
 
    ExprType getType() HXCPP_OVERRIDE { return body->getType(); }
+   bool isBoolInt() HXCPP_OVERRIDE { return body->isBoolInt(); }
 
    void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
@@ -511,6 +545,11 @@ struct BlockExpr : public CppiaExpr
       if (expressions.size()==0)
          return etNull;
       return expressions[expressions.size()-1]->getType();
+   }
+   // With the type of its last expression goes whether that Int is a Bool
+   bool isBoolInt() HXCPP_OVERRIDE
+   {
+      return expressions.size()>0 && expressions[expressions.size()-1]->isBoolInt();
    }
 
    #define BlockExprRun(ret,name,defVal) \
@@ -596,6 +635,7 @@ struct IfElseExpr : public CppiaExpr
    CppiaExpr *condition;
    CppiaExpr *doIf;
    CppiaExpr *doElse;
+   ValueTypeOf valueType;
 
    const char *getName() HXCPP_OVERRIDE { return "IfElseExpr"; }
    IfElseExpr(CppiaStream &stream)
@@ -610,8 +650,15 @@ struct IfElseExpr : public CppiaExpr
       condition = condition->link(inModule);
       doIf = doIf->link(inModule);
       doElse = doElse->link(inModule);
+      valueType.add(doIf);
+      valueType.add(doElse);
       return this;
    }
+
+   // Without it, c ? a : b used as a Float made a compare or an addition on it
+   //  take its Dynamic form, which boxes the value each time
+   ExprType getType() HXCPP_OVERRIDE { return valueType.type; }
+   bool isBoolInt() HXCPP_OVERRIDE { return valueType.isBool; }
 
    void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
@@ -7752,6 +7799,7 @@ struct SwitchExpr : public CppiaExpr
    // condition expression linearly
    std::unordered_map<int,CppiaExpr *> constIntCases;
    bool useConstIntCases;
+   ValueTypeOf valueType;
 
 
 
@@ -7772,6 +7820,8 @@ struct SwitchExpr : public CppiaExpr
    }
 
    const char *getName() HXCPP_OVERRIDE { return "SwitchExpr"; }
+   ExprType getType() HXCPP_OVERRIDE { return valueType.type; }
+   bool isBoolInt() HXCPP_OVERRIDE { return valueType.isBool; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       condition = condition->link(inModule);
@@ -7782,6 +7832,16 @@ struct SwitchExpr : public CppiaExpr
       }
       if (defaultCase)
          defaultCase = defaultCase->link(inModule);
+
+      // A switch used as a value has the type its bodies give. Without a
+      //  default, one that matches no case gives 0 or null by how it is read,
+      //  so it stays an Object, as an if without an else does
+      if (defaultCase)
+      {
+         for(int i=0;i<caseCount;i++)
+            valueType.add(cases[i].body);
+         valueType.add(defaultCase);
+      }
 
       // Also worthwhile for float conditions (eg, the int-typed OpMod
       // reports etFloat) - an exact int-equality check keeps the float
