@@ -77,6 +77,25 @@ class ClientModuleValues {
    }
 }
 
+class ClientFieldOrder {
+
+   // A literal, which a script builds by adding its fields as declared, then
+   //  fields added, set again, and deleted and added again
+   public static function made():Dynamic {
+      final o:Dynamic = {c: 1, a: 2};
+      o.b = 3;
+      o.d = 4;
+      o.c = 5;
+      Reflect.deleteField(o, "a");
+      o.a = 6;
+      return o;
+   }
+
+   public static function fields():Array<String> {
+      return Reflect.fields(made());
+   }
+}
+
 class ClientBoolField {
 
    public var flag:Bool = true;
