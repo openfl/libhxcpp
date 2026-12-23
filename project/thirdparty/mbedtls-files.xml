@@ -1,6 +1,6 @@
 <xml>
 
-<set name="MBEDTLS_DIR" value="${HXCPP}/project/thirdparty/mbedtls-3.6.7" />
+<set name="MBEDTLS_DIR" value="${HXCPP}/project/thirdparty/mbedtls-3.6.8" />
 
 <files id="mbedtls" tags="" >
 	<depend name="${this_dir}/mbedtls-files.xml" dateOnly="true" />

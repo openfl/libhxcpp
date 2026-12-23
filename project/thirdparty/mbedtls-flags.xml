@@ -6,7 +6,7 @@
 <depend name="${HXCPP}/project/thirdparty/config/mbedtls/include/mbedtls_config.h" dateOnly="true" />
 <depend name="${HXCPP}/project/thirdparty/config/mbedtls/include/threading_alt.h" dateOnly="true" />
 
-<compilerflag value="-I${HXCPP}/project/thirdparty/mbedtls-3.6.7/include" />
+<compilerflag value="-I${HXCPP}/project/thirdparty/mbedtls-3.6.8/include" />
 <compilerflag value="-I${HXCPP}/project/thirdparty/config/mbedtls/include" />
 <compilerflag value="-DMBEDTLS_USER_CONFIG_FILE=&lt;mbedtls_config.h&gt;" />
 
