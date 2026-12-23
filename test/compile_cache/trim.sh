@@ -9,6 +9,12 @@
 # as if compiled long ago and never read since. Trimming to one day must keep
 # all the last build used, so that build does nothing again, and remove the
 # first main.cpp's object, which nothing has used since.
+# Trimming also deleted each folder it found empty, and a build makes the
+# folder of an object before the compiler writes in it, so a build that shared
+# the cache failed to write there (C1083). So the trim a build does, and one by
+# age, must leave empty folders, and trimming to a size must leave an object
+# another build is making, under a name of its own, but not one left behind
+# long ago. Clearing the cache must still remove the folders.
 # Usage: test/compile_cache/trim.sh [extra build tool args, eg -DHXCPP_M64]
 cd "$(dirname "$0")"
 extra=("$@")
@@ -51,4 +57,59 @@ else
   echo "::error::trimming kept the first main.cpp's object, which nothing has used since"
   failed=1
 fi
+
+# expect <kept or removed> <path> <what trimmed>: checks an entry of the cache
+expect() {
+  local found=removed
+  if [ -e "cache/$2" ]; then found=kept; fi
+  if [ "$found" == "$1" ]; then
+    echo "$3 $found $2"
+  else
+    echo "::error::$3 $found $2"
+    failed=1
+  fi
+}
+
+# cache_job <args>: runs a cache command
+cache_job() {
+  haxelib run hxcpp cache "$@" "${extra[@]}" > trim.log 2>&1 || { echo "::error::cache $* failed"; cat trim.log; exit 1; }
+}
+
+# Folders other builds have just made, and one whose only file is old. Without
+# the time of the last trim, the build trims the cache first
+mkdir -p cache/shared/61 cache/shared/aa cache/shared/pch01234567.tmp-01234567-0 cache/started
+echo object > cache/shared/aa/new.obj
+rm -f cache/.trimmed
+build shared 1
+for path in shared/61 shared/aa/new.obj shared/pch01234567.tmp-01234567-0 started; do
+  expect kept $path "the build's trim"
+done
+mkdir -p cache/shared/61 cache/shared/pch01234567.tmp-01234567-0 cache/started cache/old/62
+echo object > cache/old/62/old.obj
+touch -t 200001010000 cache/old/62/old.obj
+cache_job days 1
+expect removed old/62/old.obj "trimming by age"
+for path in shared/61 shared/pch01234567.tmp-01234567-0 started old/62; do
+  expect kept $path "trimming by age"
+done
+
+# Everything but the newest file, which is over the size, has to go
+echo object > cache/shared/aa/made.tmp-01234567-0.obj
+echo header > cache/shared/pch01234567.tmp-01234567-0/pre.pch
+echo object > cache/shared/aa/left.tmp-01234567-1.obj
+touch -t 200001010000 cache/shared/aa/left.tmp-01234567-1.obj
+sleep 2
+head -c 2000000 /dev/zero > cache/shared/aa/big.obj
+cache_job resize 1
+for path in aa/big.obj aa/made.tmp-01234567-0.obj pch01234567.tmp-01234567-0/pre.pch; do
+  expect kept shared/$path "trimming to a size"
+done
+for path in aa/new.obj aa/left.tmp-01234567-1.obj; do
+  expect removed shared/$path "trimming to a size"
+done
+
+cache_job clear
+for path in shared started old trim_test; do
+  expect removed $path "clearing"
+done
 exit $failed
