@@ -56,4 +56,6 @@ haxelib run hxcpp cache list
 ```
 To get an idea of cache usage.
 
+Trimming the cache, as a build, `resize` and `days` do, is safe for the folders and unfinished files of other builds that use it at the same time: it leaves empty folders where they are. `clear` removes the folders too, so do not run it while something builds.
+
 
