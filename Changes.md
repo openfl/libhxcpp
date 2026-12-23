@@ -1,5 +1,5 @@
 
-libhxcpp 6.1.1 (unreleased)
+libhxcpp 6.2.0
 ------------------------------------------------------------
 
 * Fixed the incremental collector (HXCPP_GC_INCREMENTAL) stopping a threaded program with "Memory exhausted" while its heap was a few megabytes, as the gc stress test did with 8 threads under ASan and in 2 of 59 one-second runs with 32 threads on Windows. A thread that needed more blocks than the free list had room for asked for a collection to rebuild the list, but while another thread ran an incremental slice its request only waited that slice out, and a slice marks without rebuilding the list. Such a thread asks again now until a collection rebuilds it
