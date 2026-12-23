@@ -1,0 +1,39 @@
+-- compiled
+String indexOf: true
+String lastIndexOf: true
+String contains: true
+String remove: true
+String unshift: true
+String insert: true
+Float indexOf: true
+Float lastIndexOf: true
+Float contains: true
+Float remove: true
+Float unshift: true
+Float insert: true
+-- script, JIT off
+String indexOf: true
+String lastIndexOf: true
+String contains: true
+String remove: true
+String unshift: true
+String insert: true
+Float indexOf: true
+Float lastIndexOf: true
+Float contains: true
+Float remove: true
+Float unshift: true
+Float insert: true
+-- script, JIT on
+String indexOf: true
+String lastIndexOf: true
+String contains: true
+String remove: true
+String unshift: true
+String insert: true
+Float indexOf: true
+Float lastIndexOf: true
+Float contains: true
+Float remove: true
+Float unshift: true
+Float insert: true

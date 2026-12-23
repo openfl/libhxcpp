@@ -500,14 +500,19 @@ static hx::Object *SLJIT_FUNC objGetIndex(hx::Object *inArray, int inIndex)
 #endif
 
 
+// How the jit passes an element to a native helper, and get, which gives the
+//  helper its value. A Float or a String goes by address, of a jit temporary
+//  that can be unaligned, so get copies it out (see JitLoad)
 template<typename T>
-struct ExprBaseTypeOf { typedef hx::Object *Base ; };
-template<> struct ExprBaseTypeOf<int> { typedef int Base ; };
-template<> struct ExprBaseTypeOf<unsigned char> { typedef int Base ; };
-template<> struct ExprBaseTypeOf<bool> { typedef int Base ; };
-template<> struct ExprBaseTypeOf<Float> { typedef double &Base ; };
-template<> struct ExprBaseTypeOf<float> { typedef double &Base ; };
-template<> struct ExprBaseTypeOf<String> { typedef String &Base ; };
+struct ExprBaseTypeOf { typedef hx::Object *Base; static hx::Object *get(Base inBase) { return inBase; } };
+struct ExprBaseInt { typedef int Base; static int get(Base inBase) { return inBase; } };
+struct ExprBaseDouble { typedef const double *Base; static double get(Base inBase) { return JitLoad(inBase); } };
+template<> struct ExprBaseTypeOf<int> : public ExprBaseInt { };
+template<> struct ExprBaseTypeOf<unsigned char> : public ExprBaseInt { };
+template<> struct ExprBaseTypeOf<bool> : public ExprBaseInt { };
+template<> struct ExprBaseTypeOf<Float> : public ExprBaseDouble { };
+template<> struct ExprBaseTypeOf<float> : public ExprBaseDouble { };
+template<> struct ExprBaseTypeOf<String> { typedef const String *Base; static String get(Base inBase) { return JitLoad(inBase); } };
 
 
 
@@ -1275,32 +1280,32 @@ struct ArrayBuiltin : public ArrayBuiltinBase
 
    static int SLJIT_FUNC runContains( Array_obj<ELEM> *inArray, typename ExprBaseTypeOf<ELEM>::Base inBase)
    {
-      return inArray->contains(inBase);
+      return inArray->contains(ExprBaseTypeOf<ELEM>::get(inBase));
    }
 
    static int SLJIT_FUNC runRemove( Array_obj<ELEM> *inArray, typename ExprBaseTypeOf<ELEM>::Base inBase)
    {
-      return inArray->remove(inBase);
+      return inArray->remove(ExprBaseTypeOf<ELEM>::get(inBase));
    }
 
 
    static void SLJIT_FUNC runUnshift( Array_obj<ELEM> *inArray, typename ExprBaseTypeOf<ELEM>::Base inBase)
    {
-      inArray->unshift(inBase);
+      inArray->unshift(ExprBaseTypeOf<ELEM>::get(inBase));
    }
 
 
    static int SLJIT_FUNC runIndex( Array_obj<ELEM> *inArray, typename ExprBaseTypeOf<ELEM>::Base inBase, hx::Object *pos)
    {
       if (FUNC==afIndexOf)
-         return inArray->indexOf(inBase,pos);
+         return inArray->indexOf(ExprBaseTypeOf<ELEM>::get(inBase),pos);
       else
-         return inArray->lastIndexOf(inBase,pos);
+         return inArray->lastIndexOf(ExprBaseTypeOf<ELEM>::get(inBase),pos);
    }
 
    static void SLJIT_FUNC runInsert( Array_obj<ELEM> *inArray, int pos, typename ExprBaseTypeOf<ELEM>::Base inBase)
    {
-      inArray->insert(pos, inBase);
+      inArray->insert(pos, ExprBaseTypeOf<ELEM>::get(inBase));
    }
 
    // TODO - string
