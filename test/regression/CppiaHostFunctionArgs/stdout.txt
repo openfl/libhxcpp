@@ -1,0 +1,6 @@
+-- script, JIT off
+counts: 0 2 3 -1 -1 -1
+-- script, JIT on
+counts: 0 2 3 -1 -1 -1
+-- small: count 2, exit code 0
+-- plain: no hxcpp.FunctionArgs, exit code 0
