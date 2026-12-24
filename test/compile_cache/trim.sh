@@ -36,10 +36,23 @@ build() {
 
 build first 1
 build second 2
-# The records of what each build used keep their dates
-find cache -path cache/.used -prune -o -type f -exec touch -t 200001010000 {} +
-haxelib run hxcpp cache days 1 "${extra[@]}" > trim.log 2>&1 || { echo "::error::trimming failed"; cat trim.log; exit 1; }
-grep "Cache:" trim.log
+# trim_old <path>...: dates the files in the paths back to 2000 and trims to one
+# day. Something else can read a file between the two, as macOS did in CI, and
+# then it counts as used and is rightly kept, so this goes again when one left
+# was read. One kept with its old dates is left for the checks to find
+trim_old() {
+  local try
+  for try in 1 2 3 4 5; do
+    # The records of what each build used keep their dates
+    find "$@" -path cache/.used -prune -o -type f -exec touch -t 200001010000 {} +
+    haxelib run hxcpp cache days 1 "${extra[@]}" > trim.log 2>&1 || { echo "::error::trimming failed"; cat trim.log; exit 1; }
+    grep "Cache:" trim.log
+    if [ -z "$(find "$@" -path cache/.used -prune -o -type f -newerat 2001-01-01 -print)" ]; then return; fi
+    echo "something read a file dated back before the trim, so trimming again"
+    sleep 1
+  done
+}
+trim_old cache
 
 failed=0
 build again 2
@@ -86,8 +99,7 @@ for path in shared/61 shared/aa/new.obj shared/pch01234567.tmp-01234567-0 starte
 done
 mkdir -p cache/shared/61 cache/shared/pch01234567.tmp-01234567-0 cache/started cache/old/62
 echo object > cache/old/62/old.obj
-touch -t 200001010000 cache/old/62/old.obj
-cache_job days 1
+trim_old cache/old
 expect removed old/62/old.obj "trimming by age"
 for path in shared/61 shared/pch01234567.tmp-01234567-0 started old/62; do
   expect kept $path "trimming by age"
