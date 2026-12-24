@@ -58,4 +58,6 @@ To get an idea of cache usage.
 
 Trimming the cache, as a build, `resize` and `days` do, is safe for the folders and unfinished files of other builds that use it at the same time: it leaves empty folders where they are. `clear` removes the folders too, so do not run it while something builds.
 
+With MSVC, an object compiled with a precompiled header links only with the object made with that very header, not with one made again from the same source. The name of such an object ends with the folder of its header, as `-pch48e049f7.obj` does, and trimming takes the header as used whenever one of its objects is, so it removes the objects first. If the header is missing all the same, the next build makes it again and compiles again the cached objects that need it. Other compilers have no such tie, and there a header is trimmed by its own last use.
+
 

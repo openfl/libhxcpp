@@ -259,7 +259,6 @@ class Compiler
       if (lang != null) {
          addStandard(lang, inFile, args);
       }
-      var allowPch = false;
 
       if (asm)
          args = args.concat(mAsmFlags);
@@ -274,17 +273,9 @@ class Compiler
       else if (ext=="mm")
          args = args.concat(mMMFlags);
       else if (ext=="cpp" || ext=="c++" || ext=="cc")
-      {
-         allowPch = true;
          args = args.concat(mCPPFlags);
-      }
 
-      // The precompiled header is built with the group's standard, and a file
-      //  with its own cannot use it: MSVC and clang both refuse (libhxcpp #472)
-      if (isRc || inFile.getTags()!=inFile.mGroup.getTags() || inFile.mCxxStandard!=inFile.mGroup.mCxxStandard)
-         allowPch = false;
-
-      if (inFile.mGroup.isPrecompiled() && allowPch)
+      if (usesPch(inFile))
       {
          var pchDir = getPchDir(inFile.mGroup);
          switch (mPCH) {
@@ -300,6 +291,39 @@ class Compiler
       }
 
       return args;
+   }
+
+   // Whether inFile is compiled with its group's precompiled header
+   function usesPch(inFile:File)
+   {
+      if (!inFile.mGroup.isPrecompiled() || inFile.isNvcc() || inFile.isAsm() || (mRcExe!=null && inFile.isResource()))
+         return false;
+      // The precompiled header is built with the group's standard, and a file
+      //  with its own cannot use it: MSVC and clang both refuse (libhxcpp #472)
+      if (inFile.getTags()!=inFile.mGroup.getTags() || inFile.mCxxStandard!=inFile.mGroup.mCxxStandard)
+         return false;
+      var ext = Path.extension(inFile.mName).toLowerCase();
+      return ext=="cpp" || ext=="c++" || ext=="cc";
+   }
+
+   // Whether inFile's object links only with the object made with the very
+   //  precompiled header it was compiled with. Cl.exe signs a header with the
+   //  path it is made at, which in the cache is a new one each time, so one
+   //  made again from the same source is another header to the linker
+   //  (LNK2011). Clang-cl signs none
+   function needsItsPch(inFile:File)
+   {
+      return needsPchObj() && !BuildTool.isMsvcLlvm() && usesPch(inFile);
+   }
+
+   // Whether the object in the cache at inName was compiled with an earlier
+   //  precompiled header than the one there now, made at inPchTimeStamp, or
+   //  another build has removed it since it was found
+   public function hasOlderPch(inName:String, inFile:File, inPchTimeStamp:Float)
+   {
+      if (!objInCache(inFile) || !needsItsPch(inFile))
+         return false;
+      return try FileSystem.stat(inName).mtime.getTime()<inPchTimeStamp catch(e:Dynamic) true;
    }
 
    public function createEmbedFile(srcName:String, destName:String, embedName:String, scramble:String)
@@ -610,7 +634,9 @@ class Compiler
       {
          var md5 = Md5.encode(contents + args.join(" ") +
              inFile.mGroup.mDependHash + mCompilerVersion + inFile.mDependHash );
-         return CompileCache.getCacheName(inFile.getCacheProject(),md5,mExt);
+         // Trimming tells by the name which header the object needs
+         var pch = needsItsPch(inFile) ? "-" + Path.withoutDirectory(getPchDir(inFile.mGroup)) : "";
+         return CompileCache.getCacheName(inFile.getCacheProject(),md5,pch + mExt);
       }
       else
          throw "Unkown source contents " + sourceName;
