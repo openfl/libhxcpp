@@ -356,7 +356,7 @@ int _hx_std_file_write( Dynamic handle, Array<unsigned char> s, int p, int n )
 
    int buflen = s->length;
    int len = n;
-   if( p < 0 || len < 0 || p > buflen || p + len > buflen )
+   if( p < 0 || len < 0 || p > buflen || len > buflen - p )
       return 0;
 
    hx::AutoGCFreeZone zone;
