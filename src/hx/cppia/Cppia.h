@@ -317,6 +317,8 @@ struct ScriptCallable : public CppiaDynamicExpr
    CppiaModule *data;
    // Static functions and main store their module in the frame's this slot, so running code keeps it
    bool staticEntry;
+   // Written inside a function or an initializer, rather than a function of a class
+   bool isLocal;
    #ifdef CPPIA_JIT
    CppiaFunc compiled;
    bool ownsCompiled;

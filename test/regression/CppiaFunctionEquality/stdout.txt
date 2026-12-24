@@ -1,0 +1,120 @@
+-- compiled
+other value captured: false true false true false -1 false -1 false
+same value captured: false true false true false -1 false -1 false
+itself: true false true false true 0 true 0 true
+itself, from a field: true false true false true 0 true 0 true
+itself, from an array: true false true false true 0 true 0 true
+nothing captured: false true false true false -1 false -1 false
+strings and floats captured: false true
+made in a loop: false true 2
+named, itself: true false true false true 0 true 0 true
+named, seen from inside: true false true false true 0 true 0 true
+against null: false false false
+against another kind: false false false
+this captured, made twice: false true false true false -1 false -1 false
+this captured, itself: true false true false true 0 true 0 true
+this and a value captured: false true false true false -1 false -1 false
+this of another object: false true false true false -1 false -1 false
+method: true false true false true 0 true 0 true
+method of another object: false true false true false -1 false -1 false
+other method: false true false true false -1 false -1 false
+method taken inside its class: true false true false true 0 true 0 true
+method by its interface, twice: true false true false true 0 true 0 true
+method read by name: true false true false true 0 true 0 true
+method read from a Dynamic: true false true false true 0 true 0 true
+overriding method: true false true false true 0 true 0 true
+inherited method: true false true false true 0 true 0 true
+method and a local function: false true false true false -1 false -1 false
+static: true false true false true 0 true 0 true
+other static: false true false true false -1 false -1 false
+static read by name: true false true false true 0 true 0 true
+dynamic method: true false true false true 0 true 0 true
+dynamic method of another object: false true false true false -1 false -1 false
+dynamic method set: false true false true false -1 false -1 false
+dynamic method set, itself: true false true false true 0 true 0 true
+listeners of the host
+added: 11,12,50
+one like the first removed: false 11,12,50
+the second removed: true 11,50
+the method removed: true 11
+the first removed: true 
+-- script, JIT off
+other value captured: false true false true false -1 false -1 false
+same value captured: false true false true false -1 false -1 false
+itself: true false true false true 0 true 0 true
+itself, from a field: true false true false true 0 true 0 true
+itself, from an array: true false true false true 0 true 0 true
+nothing captured: false true false true false -1 false -1 false
+strings and floats captured: false true
+made in a loop: false true 2
+named, itself: true false true false true 0 true 0 true
+named, seen from inside: true false true false true 0 true 0 true
+against null: false false false
+against another kind: false false false
+this captured, made twice: false true false true false -1 false -1 false
+this captured, itself: true false true false true 0 true 0 true
+this and a value captured: false true false true false -1 false -1 false
+this of another object: false true false true false -1 false -1 false
+method: true false true false true 0 true 0 true
+method of another object: false true false true false -1 false -1 false
+other method: false true false true false -1 false -1 false
+method taken inside its class: true false true false true 0 true 0 true
+method by its interface, twice: true false true false true 0 true 0 true
+method read by name: true false true false true 0 true 0 true
+method read from a Dynamic: true false true false true 0 true 0 true
+overriding method: true false true false true 0 true 0 true
+inherited method: true false true false true 0 true 0 true
+method and a local function: false true false true false -1 false -1 false
+static: true false true false true 0 true 0 true
+other static: false true false true false -1 false -1 false
+static read by name: true false true false true 0 true 0 true
+dynamic method: true false true false true 0 true 0 true
+dynamic method of another object: false true false true false -1 false -1 false
+dynamic method set: false true false true false -1 false -1 false
+dynamic method set, itself: true false true false true 0 true 0 true
+listeners of the host
+added: 11,12,50
+one like the first removed: false 11,12,50
+the second removed: true 11,50
+the method removed: true 11
+the first removed: true 
+-- script, JIT on
+other value captured: false true false true false -1 false -1 false
+same value captured: false true false true false -1 false -1 false
+itself: true false true false true 0 true 0 true
+itself, from a field: true false true false true 0 true 0 true
+itself, from an array: true false true false true 0 true 0 true
+nothing captured: false true false true false -1 false -1 false
+strings and floats captured: false true
+made in a loop: false true 2
+named, itself: true false true false true 0 true 0 true
+named, seen from inside: true false true false true 0 true 0 true
+against null: false false false
+against another kind: false false false
+this captured, made twice: false true false true false -1 false -1 false
+this captured, itself: true false true false true 0 true 0 true
+this and a value captured: false true false true false -1 false -1 false
+this of another object: false true false true false -1 false -1 false
+method: true false true false true 0 true 0 true
+method of another object: false true false true false -1 false -1 false
+other method: false true false true false -1 false -1 false
+method taken inside its class: true false true false true 0 true 0 true
+method by its interface, twice: true false true false true 0 true 0 true
+method read by name: true false true false true 0 true 0 true
+method read from a Dynamic: true false true false true 0 true 0 true
+overriding method: true false true false true 0 true 0 true
+inherited method: true false true false true 0 true 0 true
+method and a local function: false true false true false -1 false -1 false
+static: true false true false true 0 true 0 true
+other static: false true false true false -1 false -1 false
+static read by name: true false true false true 0 true 0 true
+dynamic method: true false true false true 0 true 0 true
+dynamic method of another object: false true false true false -1 false -1 false
+dynamic method set: false true false true false -1 false -1 false
+dynamic method set, itself: true false true false true 0 true 0 true
+listeners of the host
+added: 11,12,50
+one like the first removed: false 11,12,50
+the second removed: true 11,50
+the method removed: true 11
+the first removed: true 
