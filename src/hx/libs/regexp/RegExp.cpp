@@ -193,128 +193,185 @@ struct pcredata : public hx::Object
    String string;
    String expr;
 
+   // What a subject that is not all ASCII is matched as: utf16, or without
+   // smart strings the utf8 a String holds then. The stand-in is one unit
+   // for a unit that is not part of a whole character, so that the copy it
+   // goes in keeps its length: U+FFFD takes three bytes in utf8, so there it
+   // is SUB, the control character ASCII has for this. Neither is a letter,
+   // a digit or a space.
    #ifdef HX_SMART_STRINGS
-   // The last utf16 subject, and the same text as valid utf16.  Haxe strings
-   // may hold lone surrogates, which pcre2 must not be given with
-   // PCRE2_NO_UTF_CHECK, but letting it check made global matching
-   // quadratic: every call checks from its start position to the end.  So
-   // each subject is checked here once.  A valid one is matched as it is;
-   // one with lone surrogates through a copy with U+FFFD in their place,
-   // which has the same length, so the match positions apply to the
-   // original.  Holding the subject keeps its buffer from being reused
+   typedef char16_t SubjectUnit;
+   static const SubjectUnit STAND_IN = 0xfffd;
+
+   static const SubjectUnit *units(const String &inString) { return inString.raw_wptr(); }
+   static SubjectUnit *allocUnits(int inLength) { return String::allocChar16Ptr(inLength); }
+   static String unitsString(const SubjectUnit *inUnits, int inLength) { return String(inUnits, inLength); }
+
+   // Whether a unit of valid text is in a character that began before it
+   static bool continues(SubjectUnit inUnit) { return inUnit>=0xdc00 && inUnit<=0xdfff; }
+
+   // The units of the character at the start of inUnits, or 0 if it is not one
+   static int characterLength(const SubjectUnit *inUnits, int inLength)
+   {
+      SubjectUnit c = inUnits[0];
+      if (c<0xd800 || c>0xdfff)
+         return 1;
+      return c<=0xdbff && inLength>1 && continues(inUnits[1]) ? 2 : 0;
+   }
+   #else
+   typedef unsigned char SubjectUnit;
+   static const SubjectUnit STAND_IN = 0x1a;
+
+   static const SubjectUnit *units(const String &inString) { return (const SubjectUnit *)inString.raw_ptr(); }
+   static SubjectUnit *allocUnits(int inLength) { return (SubjectUnit *)hx::NewString(inLength); }
+   static String unitsString(const SubjectUnit *inUnits, int inLength) { return String((const char *)inUnits, inLength); }
+
+   static bool continues(SubjectUnit inUnit) { return (inUnit & 0xc0)==0x80; }
+
+   static int characterLength(const SubjectUnit *inUnits, int inLength)
+   {
+      SubjectUnit c = inUnits[0];
+      if (c<0x80)
+         return 1;
+      int length = c>=0xc2 && c<=0xdf ? 2 : c>=0xe0 && c<=0xef ? 3 : c>=0xf0 && c<=0xf4 ? 4 : 0;
+      if (length==0 || length>inLength)
+         return 0;
+      for(int i=1;i<length;i++)
+         if (!continues(inUnits[i]))
+            return 0;
+      // Longer than it need be, a surrogate, or past U+10FFFF
+      SubjectUnit next = inUnits[1];
+      if ((c==0xe0 && next<0xa0) || (c==0xed && next>0x9f) || (c==0xf0 && next<0x90) || (c==0xf4 && next>0x8f))
+         return 0;
+      return length;
+   }
+   #endif
+
+   // The last subject, and the same text as valid utf16 or utf8.  Haxe
+   // strings may hold lone surrogates, or any bytes without smart strings,
+   // which pcre2 must not be given with PCRE2_NO_UTF_CHECK, but letting it
+   // check made global matching quadratic: every call checks from its start
+   // position to the end.  So each subject is checked here once.  A valid one
+   // is matched as it is; another through a copy with STAND_IN in place of
+   // each bad unit, which has the same length, so the match positions apply
+   // to the original.  Holding the subject keeps its buffer from being reused
    // while it is remembered.
    String checkedSubject;
    String safeSubject;
 
-   static char16_t *copyUtf16(const String &inString)
+   static SubjectUnit *copyUnits(const String &inString)
    {
-      char16_t *copy = String::allocChar16Ptr(inString.length);
+      SubjectUnit *copy = allocUnits(inString.length);
       // Read the source after the allocation, which may have moved it
-      memcpy(copy, inString.raw_wptr(), inString.length*sizeof(char16_t));
+      memcpy(copy, units(inString), inString.length*sizeof(SubjectUnit));
       return copy;
    }
 
-   void utf16Subject(const String &inString)
+   void setSafeSubject(const String &inString)
    {
-      if (inString.raw_wptr()!=checkedSubject.raw_wptr() || inString.length!=checkedSubject.length)
-      {
-         int len = inString.length;
-         int bad = -1;
-         const char16_t *w = inString.raw_wptr();
-         for(int i=0;i<len && bad<0;i++)
-         {
-            char16_t c = w[i];
-            if (c>=0xd800 && c<=0xdbff && i+1<len && w[i+1]>=0xdc00 && w[i+1]<=0xdfff)
-               i++;
-            else if (c>=0xd800 && c<=0xdfff)
-               bad = i;
-         }
+      safeSubject = inString;
+      HX_OBJ_WB_GET(this, safeSubject.raw_ref());
+   }
 
-         checkedSubject = inString;
-         HX_OBJ_WB_GET(this, checkedSubject.raw_ref());
-         if (bad<0)
-            safeSubject = inString;
-         else
-         {
-            char16_t *copy = copyUtf16(inString);
-            for(int i=bad;i<len;i++)
-            {
-               char16_t c = copy[i];
-               if (c>=0xd800 && c<=0xdbff && i+1<len && copy[i+1]>=0xdc00 && copy[i+1]<=0xdfff)
-                  i++;
-               else if (c>=0xd800 && c<=0xdfff)
-                  copy[i] = 0xfffd;
-            }
-            safeSubject = String(copy, len);
-         }
-         HX_OBJ_WB_GET(this, safeSubject.raw_ref());
+   void checkSubject(const String &inString)
+   {
+      if (inString.raw_ptr()==checkedSubject.raw_ptr() && inString.length==checkedSubject.length)
+         return;
+
+      int len = inString.length;
+      const SubjectUnit *w = units(inString);
+      int bad = 0;
+      while(bad<len)
+      {
+         int n = characterLength(w+bad, len-bad);
+         if (!n)
+            break;
+         bad += n;
       }
-   }
 
-   // Whether inPos is between the two halves of a surrogate pair. In valid
-   // utf16 a low surrogate always follows its high one.
-   static bool splitsPair(const char16_t *inSubject, int inLength, int inPos)
-   {
-      return inPos>0 && inPos<inLength && inSubject[inPos]>=0xdc00 && inSubject[inPos]<=0xdfff;
-   }
-
-   // A match over part of a subject whose start or end is inside a surrogate
-   // pair, as EReg's split, replace and map ask for when they step one unit
-   // past an empty match. The subject is valid as a whole, but pcre2 with
-   // PCRE2_NO_UTF_CHECK steps over whole pairs: backtracking went back past
-   // the start, and the JIT read past the end. A half the span cuts off is a
-   // lone surrogate there, so it is matched as utf16Subject has one matched,
-   // as U+FFFD. That keeps each position the caller can ask for, where moving
-   // the start to the next character would lose the match at this one. The
-   // units are changed in a copy, made once for a subject and put back after
-   // the match, so stepping through a long subject does not copy it each time.
-   struct CutPairs
-   {
-      char16_t *start;
-      char16_t *end;
-      char16_t before, after, last;
-
-      CutPairs(pcredata *inData, int inPos, int inEnd) : start(0), end(0), before(0), after(0), last(0)
+      checkedSubject = inString;
+      HX_OBJ_WB_GET(this, checkedSubject.raw_ref());
+      if (bad>=len)
       {
-         int length = inData->safeSubject.length;
-         const char16_t *w = inData->safeSubject.raw_wptr();
-         bool cutStart = splitsPair(w, length, inPos);
-         bool cutEnd = inEnd>inPos && splitsPair(w, length, inEnd);
-         if (!cutStart && !cutEnd)
-            return;
+         setSafeSubject(inString);
+         return;
+      }
+      SubjectUnit *copy = copyUnits(inString);
+      for(int i=bad;i<len;)
+      {
+         int n = characterLength(copy+i, len-i);
+         if (n)
+            i += n;
+         else
+            copy[i++] = STAND_IN;
+      }
+      setSafeSubject(unitsString(copy, len));
+   }
+
+   // A match over part of a subject whose start or end is inside a character,
+   // a surrogate pair or without smart strings a utf8 sequence, as EReg's
+   // split, replace and map ask for when they step one unit past an empty
+   // match. The subject is valid as a whole, but pcre2 with
+   // PCRE2_NO_UTF_CHECK steps over whole characters: backtracking went back
+   // past the start, and the JIT read past the end. A part the span cuts off
+   // is not a character there, so its units are matched as checkSubject has
+   // bad ones matched, as STAND_IN. That keeps each position the caller can
+   // ask for, where moving the start to the next character would lose the
+   // match at this one. The units are changed in a copy, made once for a
+   // subject and put back after the match, so stepping through a long subject
+   // does not copy it each time.
+   struct CutCharacters
+   {
+      SubjectUnit *start;
+      SubjectUnit *end;
+      int startCount;
+      int endCount;
+      SubjectUnit startUnits[4];
+      SubjectUnit endUnits[4];
+
+      CutCharacters(pcredata *inData, int inPos, int inEnd) : start(0), end(0), startCount(0), endCount(0)
+      {
+         // All of the character at the start: a lookbehind sees what is before
+         if (cuts(inData, inPos))
+            replace(inData, inPos, true, start, startCount, startUnits);
+         // At the end only what is before it, as nothing looks at the rest.
+         // If it is the same character there is nothing left to cut
+         if (cuts(inData, inEnd))
+            replace(inData, inEnd, false, end, endCount, endUnits);
+      }
+
+      // In valid text a unit that continues a character has its start before it
+      static bool cuts(pcredata *inData, int inPos)
+      {
+         return inPos>0 && inPos<inData->safeSubject.length && continues(units(inData->safeSubject)[inPos]);
+      }
+
+      static void replace(pcredata *inData, int inPos, bool inWhole, SubjectUnit *&outAt, int &outCount, SubjectUnit *outUnits)
+      {
          if (inData->safeSubject.raw_ptr()==inData->checkedSubject.raw_ptr())
          {
-            char16_t *copy = copyUtf16(inData->checkedSubject);
-            inData->safeSubject = String(copy, length);
-            HX_OBJ_WB_GET(inData, inData->safeSubject.raw_ref());
+            SubjectUnit *copy = copyUnits(inData->checkedSubject);
+            inData->setSafeSubject(unitsString(copy, inData->checkedSubject.length));
          }
-         char16_t *own = const_cast<char16_t *>(inData->safeSubject.raw_wptr());
-         if (cutStart)
+         SubjectUnit *own = const_cast<SubjectUnit *>(units(inData->safeSubject));
+         int first = inPos-1;
+         while(first>0 && continues(own[first]))
+            first--;
+         outAt = own + first;
+         outCount = inWhole ? characterLength(outAt, inData->safeSubject.length-first) : inPos-first;
+         for(int i=0;i<outCount;i++)
          {
-            // Both halves: a lookbehind sees the first
-            start = own + inPos;
-            before = start[-1];
-            after = start[0];
-            start[-1] = start[0] = 0xfffd;
-         }
-         if (cutEnd)
-         {
-            // The half after the end is not looked at
-            end = own + inEnd;
-            last = end[-1];
-            end[-1] = 0xfffd;
+            outUnits[i] = outAt[i];
+            outAt[i] = STAND_IN;
          }
       }
 
       void restore()
       {
-         if (end)
-            end[-1] = last;
-         if (start)
-         {
-            start[-1] = before;
-            start[0] = after;
-         }
+         for(int i=0;i<endCount;i++)
+            end[i] = endUnits[i];
+         for(int i=0;i<startCount;i++)
+            start[i] = startUnits[i];
       }
    };
 
@@ -324,7 +381,7 @@ struct pcredata : public hx::Object
    // check it again; a larger one is let go.
    void releaseLargeSubject()
    {
-      size_t bytes = (size_t)checkedSubject.length * sizeof(char16_t);
+      size_t bytes = (size_t)checkedSubject.length * sizeof(SubjectUnit);
       if (safeSubject.raw_ptr() != checkedSubject.raw_ptr())
          bytes *= 2;
       if (bytes > 1024 * 1024)
@@ -333,7 +390,6 @@ struct pcredata : public hx::Object
          safeSubject = String();
       }
    }
-   #endif
 
    void create8(pcre2_code_8 *inR, RegexpMemory *inMemory, String inExpr, int inFlags)
    {
@@ -422,10 +478,10 @@ struct pcredata : public hx::Object
             match_data16 = pcre2_match_data_create_from_pattern_16(rUtf16, NULL);
          }
 
-         // Valid utf16 (see utf16Subject and CutPairs), so PCRE2_NO_UTF_CHECK
-         // is safe
-         utf16Subject(string);
-         CutPairs cut(this, pos, pos+len);
+         // Valid utf16 (see checkSubject and CutCharacters), so
+         // PCRE2_NO_UTF_CHECK is safe
+         checkSubject(string);
+         CutCharacters cut(this, pos, pos+len);
          PCRE2_SPTR16 subject = (PCRE2_SPTR16)safeSubject.raw_wptr();
          pcre2_code_16 *code = rUtf16;
          pcre2_match_data_16 *data = match_data16;
@@ -462,10 +518,14 @@ struct pcredata : public hx::Object
          checkedSubject = String();
          safeSubject = String();
       }
-      #endif
-      // The 8-bit subject comes from utf8_str(), which validates, so
-      // PCRE2_NO_UTF_CHECK is safe here
+      // An 8-bit smart string is ASCII, so PCRE2_NO_UTF_CHECK is safe
       PCRE2_SPTR8 subject = (PCRE2_SPTR8)string.utf8_str();
+      #else
+      // Valid utf8, as for utf16 above
+      checkSubject(string);
+      CutCharacters cut(this, pos, pos+len);
+      PCRE2_SPTR8 subject = units(safeSubject);
+      #endif
       pcre2_code_8 *code = rUtf8;
       pcre2_match_data_8 *data = match_data8;
       int n = regexp_match_span(len, subject, this, [=]() {
@@ -474,6 +534,9 @@ struct pcredata : public hx::Object
             n = pcre2_match_8(code,subject,pos+len,pos,PCRE2_NO_UTF_CHECK|PCRE2_NO_JIT,data,NULL);
          return n;
       });
+      #ifndef HX_SMART_STRINGS
+      cut.restore();
+      #endif
       if (n>0)
          boundStart(pcre2_get_ovector_pointer_8(data), pos);
       memory->report();
@@ -508,20 +571,16 @@ struct pcredata : public hx::Object
    {
       HX_MARK_MEMBER(string);
       HX_MARK_MEMBER(expr);
-      #ifdef HX_SMART_STRINGS
       HX_MARK_MEMBER(checkedSubject);
       HX_MARK_MEMBER(safeSubject);
-      #endif
    }
    #ifdef HXCPP_VISIT_ALLOCS
    void __Visit(hx::VisitContext *__inCtx) HXCPP_OVERRIDE
    {
       HX_VISIT_MEMBER(string);
       HX_VISIT_MEMBER(expr);
-      #ifdef HX_SMART_STRINGS
       HX_VISIT_MEMBER(checkedSubject);
       HX_VISIT_MEMBER(safeSubject);
-      #endif
    }
    #endif
 
@@ -622,9 +681,7 @@ bool _hx_regexp_match(Dynamic handle, String string, int pos, int len)
    else
    {
       d->string = String();
-      #ifdef HX_SMART_STRINGS
       d->releaseLargeSubject();
-      #endif
       return false;
    }
 }
