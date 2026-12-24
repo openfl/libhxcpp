@@ -118,6 +118,7 @@ RegexpConcurrentCollection: threads
 RegexpFailedSubjectRetention: threads (std::thread, which needs a pthreads build)
 RegexpNativeMemoryPressure: threads (std::thread, which needs a pthreads build)
 RegexpObsoleteSubject: threads (std::thread, which needs a pthreads build)
+RegexpSplitSurrogatePairJit: the PCRE2 JIT, which has no WebAssembly backend
 RegisterHeldRoots: threads
 RootWalkRace: threads (std::thread, which needs a pthreads build)
 SafePointInGcFreeZone: threads

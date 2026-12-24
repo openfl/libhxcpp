@@ -1,0 +1,4 @@
+-cp ../RegexpSplitSurrogatePair
+-m Main
+-D HXCPP_PCRE_JIT
+--cpp bin

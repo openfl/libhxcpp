@@ -430,12 +430,16 @@ class Fuzz {
 		// to split the subject, such as "(\D+)*x", reaches it. Split, replace
 		// and map match again after each match, so one input can reach it
 		// several times, or take nearly that long at several starts. The
-		// pattern lowers it to 100,000 steps: a pattern that does not backtrack
-		// takes a few steps a character, and "^(a|b)*c$" over a subject of
-		// max_len, 4096 bytes, needs fewer than 20,000. A limit in the input's
-		// own pattern can only lower it further
-		var pattern = "(*LIMIT_MATCH=100000)" + rest.getString(0, zero);
+		// pattern lowers it to 100,000 steps, and further for a longer subject,
+		// since each start in it has the whole limit: "a*a*[^a]" stays under
+		// 100,000 at each of 4096 starts and took longer than libFuzzer's
+		// timeout. All starts together get 5 million steps, so over a subject
+		// of max_len, 4096 bytes, one gets 1,220, enough for a pattern that
+		// does not backtrack far. A limit in the input's own pattern can only
+		// lower it further
 		var subject = zero < rest.length ? rest.getString(zero + 1, rest.length - zero - 1) : "";
+		var limit = Std.int(Math.min(100000, 5000000 / (subject.length + 1)));
+		var pattern = '(*LIMIT_MATCH=$limit)' + rest.getString(0, zero);
 		var r:EReg = attempt(() -> new EReg(pattern, opts));
 		if (r == null)
 			return;
@@ -455,8 +459,16 @@ class Fuzz {
 				attempt(() -> r.matched(i));
 		}
 		var pos = flags >> 5;
-		attempt(() -> r.matchSub(subject, pos - 2, (flags & 7) - 2));
-		attempt(() -> r.matchSub(subject, pos));
+		function sub(from:Int, len:Int) {
+			if (attempt(() -> r.matchSub(subject, from, len)) != true)
+				return;
+			var end = len < 0 ? subject.length : from + len;
+			var p = r.matchedPos();
+			if (p.pos < from || p.len < 0 || p.pos + p.len > end)
+				fail('matchSub from $from to $end matched ${p.pos},${p.len}');
+		}
+		sub(pos - 2, (flags & 7) - 2);
+		sub(pos, -1);
 		attempt(() -> r.split(subject));
 		attempt(() -> r.replace(subject, "<$1|$0|$$|$9>"));
 		attempt(() -> r.map(subject, e -> e.matched(0) + "|"));

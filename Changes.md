@@ -1,4 +1,9 @@
 
+libhxcpp 6.2.1 (unreleased)
+------------------------------------------------------------
+
+* Fixed an EReg match over part of a string that starts or ends inside a surrogate pair, as an emoji is held in, taking in the other half: ~/((.?)\2)/ig.split("a😀b") never returned, nor did replace and map, and new EReg(".?(?=.b)", "").matchSub(s, 2) gave a matchedPos of length -1. split, replace and map step on by one unit after an empty match, so the next match can start on the second half, and PCRE2 went back over the whole pair, to before the start. With HXCPP_PCRE_JIT a match over a part that ended inside a pair ran one unit past its end. A half that the part cuts off is now matched as a lone surrogate is, as one character, U+FFFD, which a pattern with the whole character does not match, and the results that were right stay the same. \K in a group that a lookahead calls, as in (?=ab(?1))|(\K), could also give a negative length, and gives an empty match at the end of the match now
+
 libhxcpp 6.2.0
 ------------------------------------------------------------
 

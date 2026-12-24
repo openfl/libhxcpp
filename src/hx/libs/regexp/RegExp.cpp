@@ -206,7 +206,15 @@ struct pcredata : public hx::Object
    String checkedSubject;
    String safeSubject;
 
-   const char16_t *utf16Subject(const String &inString)
+   static char16_t *copyUtf16(const String &inString)
+   {
+      char16_t *copy = String::allocChar16Ptr(inString.length);
+      // Read the source after the allocation, which may have moved it
+      memcpy(copy, inString.raw_wptr(), inString.length*sizeof(char16_t));
+      return copy;
+   }
+
+   void utf16Subject(const String &inString)
    {
       if (inString.raw_wptr()!=checkedSubject.raw_wptr() || inString.length!=checkedSubject.length)
       {
@@ -228,10 +236,7 @@ struct pcredata : public hx::Object
             safeSubject = inString;
          else
          {
-            char16_t *copy = String::allocChar16Ptr(len);
-            // Read the source again - the allocation may have moved it
-            w = inString.raw_wptr();
-            memcpy(copy, w, len*sizeof(char16_t));
+            char16_t *copy = copyUtf16(inString);
             for(int i=bad;i<len;i++)
             {
                char16_t c = copy[i];
@@ -244,8 +249,74 @@ struct pcredata : public hx::Object
          }
          HX_OBJ_WB_GET(this, safeSubject.raw_ref());
       }
-      return safeSubject.raw_wptr();
    }
+
+   // Whether inPos is between the two halves of a surrogate pair. In valid
+   // utf16 a low surrogate always follows its high one.
+   static bool splitsPair(const char16_t *inSubject, int inLength, int inPos)
+   {
+      return inPos>0 && inPos<inLength && inSubject[inPos]>=0xdc00 && inSubject[inPos]<=0xdfff;
+   }
+
+   // A match over part of a subject whose start or end is inside a surrogate
+   // pair, as EReg's split, replace and map ask for when they step one unit
+   // past an empty match. The subject is valid as a whole, but pcre2 with
+   // PCRE2_NO_UTF_CHECK steps over whole pairs: backtracking went back past
+   // the start, and the JIT read past the end. A half the span cuts off is a
+   // lone surrogate there, so it is matched as utf16Subject has one matched,
+   // as U+FFFD. That keeps each position the caller can ask for, where moving
+   // the start to the next character would lose the match at this one. The
+   // units are changed in a copy, made once for a subject and put back after
+   // the match, so stepping through a long subject does not copy it each time.
+   struct CutPairs
+   {
+      char16_t *start;
+      char16_t *end;
+      char16_t before, after, last;
+
+      CutPairs(pcredata *inData, int inPos, int inEnd) : start(0), end(0), before(0), after(0), last(0)
+      {
+         int length = inData->safeSubject.length;
+         const char16_t *w = inData->safeSubject.raw_wptr();
+         bool cutStart = splitsPair(w, length, inPos);
+         bool cutEnd = inEnd>inPos && splitsPair(w, length, inEnd);
+         if (!cutStart && !cutEnd)
+            return;
+         if (inData->safeSubject.raw_ptr()==inData->checkedSubject.raw_ptr())
+         {
+            char16_t *copy = copyUtf16(inData->checkedSubject);
+            inData->safeSubject = String(copy, length);
+            HX_OBJ_WB_GET(inData, inData->safeSubject.raw_ref());
+         }
+         char16_t *own = const_cast<char16_t *>(inData->safeSubject.raw_wptr());
+         if (cutStart)
+         {
+            // Both halves: a lookbehind sees the first
+            start = own + inPos;
+            before = start[-1];
+            after = start[0];
+            start[-1] = start[0] = 0xfffd;
+         }
+         if (cutEnd)
+         {
+            // The half after the end is not looked at
+            end = own + inEnd;
+            last = end[-1];
+            end[-1] = 0xfffd;
+         }
+      }
+
+      void restore()
+      {
+         if (end)
+            end[-1] = last;
+         if (start)
+         {
+            start[-1] = before;
+            start[0] = after;
+         }
+      }
+   };
 
    // After a failed match nothing reads the subject, but the cache kept it,
    // and its sanitized copy, for as long as the regex lived. Up to 1 MiB is
@@ -321,6 +392,17 @@ struct pcredata : public hx::Object
       return false;
    }
 
+   // \K in a group that a lookaround calls, as in (?=ab(?1))a|(\K), can put
+   // the start of the match after its end or before where the search began,
+   // which gave a negative length and could send EReg.split backwards
+   static void boundStart(size_t *ioMatches, size_t inPos)
+   {
+      if (ioMatches[0]>ioMatches[1])
+         ioMatches[0] = ioMatches[1];
+      if (ioMatches[0]<inPos)
+         ioMatches[0] = inPos;
+   }
+
    bool run(String string,int pos,int len)
    {
       #ifdef HX_SMART_STRINGS
@@ -340,8 +422,11 @@ struct pcredata : public hx::Object
             match_data16 = pcre2_match_data_create_from_pattern_16(rUtf16, NULL);
          }
 
-         // Valid utf16 (see utf16Subject), so PCRE2_NO_UTF_CHECK is safe
-         PCRE2_SPTR16 subject = (PCRE2_SPTR16)utf16Subject(string);
+         // Valid utf16 (see utf16Subject and CutPairs), so PCRE2_NO_UTF_CHECK
+         // is safe
+         utf16Subject(string);
+         CutPairs cut(this, pos, pos+len);
+         PCRE2_SPTR16 subject = (PCRE2_SPTR16)safeSubject.raw_wptr();
          pcre2_code_16 *code = rUtf16;
          pcre2_match_data_16 *data = match_data16;
          int n = regexp_match_span(len, subject, this, [=]() {
@@ -350,6 +435,9 @@ struct pcredata : public hx::Object
                n = pcre2_match_16(code,subject,pos+len,pos,PCRE2_NO_UTF_CHECK|PCRE2_NO_JIT,data,NULL);
             return n;
          });
+         cut.restore();
+         if (n>0)
+            boundStart(pcre2_get_ovector_pointer_16(data), pos);
          // The compilation above, and the frames the match keeps in its data
          memory->report();
          return checkMatch(n);
@@ -386,6 +474,8 @@ struct pcredata : public hx::Object
             n = pcre2_match_8(code,subject,pos+len,pos,PCRE2_NO_UTF_CHECK|PCRE2_NO_JIT,data,NULL);
          return n;
       });
+      if (n>0)
+         boundStart(pcre2_get_ovector_pointer_8(data), pos);
       memory->report();
       return checkMatch(n);
    }
