@@ -1,0 +1,4 @@
+-cp ../RegexpSplitSurrogatePair
+-m Main
+-D disable_unicode_strings
+--cpp bin
