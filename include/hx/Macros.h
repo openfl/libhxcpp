@@ -846,12 +846,19 @@ HX_SCRIPT_CALL_ENTRY(class,func)
 //  instance. The closure is garbage at once, but a stale word a stack scan finds
 //  can still reach it, and marking it went on into the stack as if it were an
 //  object, writing mark bytes there. The closure marks only what the collector made
+//
+// Haxe stores the closure with a plain assignment, clean = new __default_clean(this),
+//  where other fields get a write barrier. Allocating the closure can collect, and
+//  the collection finds its owner on the stack and marks it before the closure is
+//  there, so nothing marked the closure and it was freed while the owner held it.
+//  The constructor runs after the allocation, and nothing can collect between it and
+//  the store, so it makes the barrier
 #if (HXCPP_API_LEVEL>=500)
     #define HX_BEGIN_DEFAULT_FUNC(name,t0) \
 	    namespace { \
        struct name : public  ::hx::Object { \
         ::hx::ObjectPtr<t0> __this; \
-       name( ::hx::ObjectPtr<t0> __0 = ::null()) : __this(__0) {} \
+       name( ::hx::ObjectPtr<t0> __0 = ::null()) : __this(__0) { HX_DEFAULT_FUNC_WB(__0.mPtr) } \
        void __Mark( ::hx::MarkContext *__inCtx) HXCPP_OVERRIDE { if ( ::hx::IsCollectedAlloc(__this.mPtr)) HX_MARK_MEMBER(__this); } \
        void __Visit( ::hx::VisitContext *__inCtx) HXCPP_OVERRIDE { if ( ::hx::IsCollectedAlloc(__this.mPtr)) HX_VISIT_MEMBER(__this); }
 #else
@@ -860,7 +867,7 @@ HX_SCRIPT_CALL_ENTRY(class,func)
        struct name : public  ::hx::DefaultFunc<name> { int __GetType() const HXCPP_OVERRIDE { return vtFunction; } \
        HX_IS_INSTANCE_OF enum { _hx_ClassId =  ::hx::clsIdClosure }; \
         ::hx::ObjectPtr<t0> __this; \
-       name( ::hx::ObjectPtr<t0> __0 = ::null()) : __this(__0) {} \
+       name( ::hx::ObjectPtr<t0> __0 = ::null()) : __this(__0) { HX_DEFAULT_FUNC_WB(__0.mPtr) } \
        void __Mark( ::hx::MarkContext *__inCtx) HXCPP_OVERRIDE { if ( ::hx::IsCollectedAlloc(__this.mPtr)) HX_MARK_MEMBER(__this); } \
        void __Visit( ::hx::VisitContext *__inCtx) HXCPP_OVERRIDE { if ( ::hx::IsCollectedAlloc(__this.mPtr)) HX_VISIT_MEMBER(__this); }
 #endif

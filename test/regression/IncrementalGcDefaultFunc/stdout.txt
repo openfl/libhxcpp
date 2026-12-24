@@ -1,0 +1,2 @@
+closures made after their object was marked are kept: true
+and by the next collection: true

@@ -626,6 +626,19 @@ inline void BarrierRemember(const void *inObj)
 #define HX_OBJ_WB_GET(obj,value) HX_OBJ_WB_CTX(obj,value,HX_CTX_GET)
 #define HX_OBJ_WB_PESSIMISTIC_GET(obj) HX_OBJ_WB_PESSIMISTIC_CTX(obj,HX_CTX_GET)
 
+// The write barrier for a dynamic method's default closure, made as the closure
+//  is constructed: see HX_BEGIN_DEFAULT_FUNC. inOwner can be on the stack
+#ifdef HXCPP_GC_GENERATIONAL
+HXCPP_EXTERN_CLASS_ATTRIBUTES void DefaultFuncBarrier(hx::Object *inOwner, hx::Object *inClosure);
+#endif
+#ifdef HXCPP_GC_INCREMENTAL
+  #define HX_DEFAULT_FUNC_WB(owner) { if (::hx::gIncrementalActive.load(std::memory_order_relaxed)) ::hx::DefaultFuncBarrier(owner,this); }
+#elif defined(HXCPP_GC_GENERATIONAL)
+  #define HX_DEFAULT_FUNC_WB(owner) { ::hx::DefaultFuncBarrier(owner,this); }
+#else
+  #define HX_DEFAULT_FUNC_WB(owner)
+#endif
+
 HXCPP_EXTERN_CLASS_ATTRIBUTES extern unsigned int gPrevMarkIdMask;
 
 #ifdef HXCPP_GC_GENERATIONAL

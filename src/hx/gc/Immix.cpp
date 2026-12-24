@@ -8862,6 +8862,26 @@ public:
       return 0;
    }
 
+   #ifdef HXCPP_GC_GENERATIONAL
+   // Whether inPtr is in a frame that called this, on this allocator's thread
+   bool IsOnStack(const void *inPtr) const
+   {
+      uintptr_t ptr = reinterpret_cast<uintptr_t>(inPtr);
+      #ifdef HXCPP_EXPLICIT_STACK_EXTENT
+      return ptr>=emscripten_stack_get_current() && ptr<emscripten_stack_get_base();
+      #else
+      int here = 0;
+      uintptr_t bottom = reinterpret_cast<uintptr_t>(&here);
+      uintptr_t top = reinterpret_cast<uintptr_t>(mTopOfStack);
+      #ifdef HXCPP_STACK_UP
+      return ptr>=top && ptr<=bottom;
+      #else
+      return ptr>=bottom && ptr<=top;
+      #endif
+      #endif
+   }
+   #endif
+
    #ifdef HXCPP_VISIT_ALLOCS
    void Visit(hx::VisitContext *__inCtx)
    {
@@ -8965,6 +8985,21 @@ inline LocalAllocator *GetLocalAlloc(bool inAllowEmpty=false)
       return (LocalAllocator *)hx::gMainThreadContext;
    #endif
 }
+
+#ifdef HXCPP_GC_GENERATIONAL
+namespace hx
+{
+void DefaultFuncBarrier(hx::Object *inOwner, hx::Object *inClosure)
+{
+   // The instance a class's __register makes on the stack has no header to
+   //  read. IsCollectedAlloc would tell, but only while the collector runs
+   LocalAllocator *ctx = GetLocalAlloc();
+   if (!inOwner || ctx->IsOnStack(inOwner))
+      return;
+   HX_OBJ_WB_CTX(inOwner,inClosure,ctx);
+}
+}
+#endif
 
 #ifdef HXCPP_GC_INCREMENTAL
 namespace hx
