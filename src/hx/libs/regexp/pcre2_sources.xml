@@ -3,6 +3,9 @@
   <compilerflag value="-DPCRE2_STATIC" />
   <compilerflag value="-DSUPPORT_UNICODE" />
   <compilerflag value="-DSUPPORT_JIT" if="HXCPP_PCRE_JIT" unless="HXCPP_PCRE_NO_JIT" />
+  <!-- On Apple silicon the JIT uses a call macOS 11 added, and does not compile
+       for the 10.9 the mac toolchain targets. No such Mac runs an older macOS. -->
+  <compilerflag value="-mmacosx-version-min=11.0" if="macos HXCPP_ARM64 HXCPP_PCRE_JIT" unless="HXCPP_PCRE_NO_JIT" />
   <compilerflag value="-I${PCRE_DIR}" />
   <compilerflag value="-std=c99" unless="isMsvc" />
 
