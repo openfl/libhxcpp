@@ -100,6 +100,9 @@ echo object > cache/shared/aa/left.tmp-01234567-1.obj
 touch -t 200001010000 cache/shared/aa/left.tmp-01234567-1.obj
 sleep 2
 head -c 2000000 /dev/zero > cache/shared/aa/big.obj
+# Something else can read what was left behind, as macOS did in CI: only the time
+# it was written tells its age
+touch -a cache/shared/aa/left.tmp-01234567-1.obj
 cache_job resize 1
 for path in aa/big.obj aa/made.tmp-01234567-0.obj pch01234567.tmp-01234567-0/pre.pch; do
   expect kept shared/$path "trimming to a size"

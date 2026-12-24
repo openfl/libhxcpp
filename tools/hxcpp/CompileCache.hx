@@ -272,9 +272,13 @@ class CompileCache
 
    // When a file in the cache was last used: its own dates, or the last record
    //  that lists it. A precompiled header's directory is recorded as a whole,
-   //  and its source's directory is used when it is
+   //  and its source's directory is used when it is. No build uses a
+   //  file by the temporary name it is made under, so only writing one counts:
+   //  a virus scan or a search index can read one left behind
    static function lastUse(inUsed:Map<String,Float>, inProject:String, inDir:String, inFile:String, inInfo:sys.FileStat)
    {
+      if (isBeingMade(inDir + "/" + inFile))
+         return inInfo.mtime.getTime();
       var time = inInfo.atime==null ? inInfo.mtime.getTime() : Math.max(inInfo.atime.getTime(),inInfo.mtime.getTime());
       var name = inProject + "/" + inDir + "/" + inFile;
       if (inDir.substr(0,3)=="pch")
