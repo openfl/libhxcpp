@@ -528,6 +528,16 @@ struct ArrayBuiltin : public ArrayBuiltinBase
    }
    const char *getName() HXCPP_OVERRIDE { return gArrayFuncNames[FUNC]; }
 
+   // Where a value is stored. A script may give an unsafe set any position, as
+   //  Vector does not check one, so outside the array it is dropped, as a
+   //  negative one is, and the array does not grow
+   ELEM &itemToSet(Array_obj<ELEM> *inArray, int inIndex)
+   {
+      if (unsafe && inIndex>=inArray->length)
+         inIndex = -1;
+      return inArray->Item(inIndex);
+   }
+
    // Bools travel as Int, so what boxes the result must be told it is one
    bool isBoolInt() HXCPP_OVERRIDE
    {
@@ -666,7 +676,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          ELEM elem;
          runValue(elem,ctx,args[1]);
          BCR_CHECK;
-         thisVal->Item(i) = elem;
+         itemToSet(thisVal,i) = elem;
          #ifdef HXCPP_GC_GENERATIONAL
          if (hx::ContainsPointers<ELEM>())
             HX_OBJ_WB_GET(thisVal, hx::PointerOf(elem));
@@ -724,7 +734,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          ELEM elem;
          runValue(elem,ctx,args[1]);
          BCR_CHECK;
-         thisVal->Item(i) = elem;
+         itemToSet(thisVal,i) = elem;
          #ifdef HXCPP_GC_GENERATIONAL
          if (hx::ContainsPointers<ELEM>())
             HX_OBJ_WB_GET(thisVal, hx::PointerOf(elem));
@@ -791,7 +801,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             HX_OBJ_WB_GET(thisVal, hx::PointerOf(elem));
          #endif
          BCR_CHECK;
-         return ValToString( thisVal->Item(i) = elem);
+         return ValToString( itemToSet(thisVal,i) = elem);
       }
       if (FUNC==af__crement)
       {
@@ -854,7 +864,9 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          int i = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM elem;
-         thisVal->Item(i) = runValue(elem,ctx,args[1]);
+         runValue(elem,ctx,args[1]);
+         BCR_CHECK;
+         itemToSet(thisVal,i) = elem;
          #ifdef HXCPP_GC_GENERATIONAL
          if (hx::ContainsPointers<ELEM>())
             HX_OBJ_WB_GET(thisVal, hx::PointerOf(elem));
@@ -1007,7 +1019,9 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          int i = args[0]->runInt(ctx);
          BCR_VCHECK;
          ELEM elem;
-         thisVal->Item(i) = runValue(elem,ctx,args[1]);
+         runValue(elem,ctx,args[1]);
+         BCR_VCHECK;
+         itemToSet(thisVal,i) = elem;
          #ifdef HXCPP_GC_GENERATIONAL
          if (hx::ContainsPointers<ELEM>())
             HX_OBJ_WB_CTX(thisVal, hx::PointerOf(elem), ctx);
@@ -1501,12 +1515,19 @@ struct ArrayBuiltin : public ArrayBuiltinBase
 
                compiler->move(sJitTemp0.as(jtPointer), thisVal);
                compiler->move(sJitTemp1.as(jtInt), index);
-               JumpId negativeIndex = 0;
-               if (!unsafe)
+               JumpId outside = 0;
+               if (unsafe)
+               {
+                  // Dropped outside the array, see itemToSet.  Unsigned, so a
+                  // negative index is outside too
+                  outside = compiler->compare( cmpI_GREATER_EQUAL, sJitTemp1.as(jtInt),
+                                                                   sJitTemp0.star(jtInt, ArrayBase::lengthOffset()) );
+               }
+               else
                {
                   // See the aoSet path - a negative index passes the
                   // unsigned compares and the store lands before the buffer
-                  negativeIndex = compiler->compare( cmpI_SIG_LESS, sJitTemp1.as(jtInt), (int)0 );
+                  outside = compiler->compare( cmpI_SIG_LESS, sJitTemp1.as(jtInt), (int)0 );
 
                   JumpId enoughLength = compiler->compare( cmpI_LESS, sJitTemp1.as(jtInt),
                                                                  sJitTemp0.star(jtInt, ArrayBase::lengthOffset()) );
@@ -1585,8 +1606,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                // The skipped store still produces the right-hand side as the
                // expression result.  The string branch used to convert from
                // the stored slot; tempVal holds the same value.
-               if (negativeIndex)
-                  compiler->comeFrom(negativeIndex);
+               compiler->comeFrom(outside);
                if (destType!=etNull)
                   compiler->convert(tempVal, elemType, inDest, destType);
 
@@ -1622,30 +1642,24 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                compiler->move(sJitTemp1, thisVal);
 
 
-               JumpId writtenNull = 0;
-               if (!unsafe)
-               {
-                  // Check length..
-                  JumpId lengthOk = compiler->compare( cmpI_LESS, sJitTemp0.as(jtInt),
-                                                     sJitTemp1.star(jtInt, ArrayBase::lengthOffset()) );
-                  // Out of bounds - the element type's zero, as the interpreter
-                  //  and the other targets read it: an Int array's read as a
-                  //  String was "null", not "0"
-                  ExprType outElemType = (ExprType)ExprTypeOf<ELEM>::value;
-                  if ((outElemType==etInt || outElemType==etFloat) && (destType==etString || destType==etObject))
-                  {
-                     compiler->move(sJitTemp2.as(jtInt), (int)0);
-                     compiler->convert(sJitTemp2.as(jtInt), etInt, inDest, destType, isBoolElem());
-                  }
-                  else
-                     compiler->returnNull(inDest, destType);
-                  writtenNull = compiler->jump();
-
-
-                  compiler->comeFrom(lengthOk);
-               }
-
+               // Check length, for an unsafe get too: Vector and Bytes.fastGet
+               //  pass on any position a script gives them
+               JumpId lengthOk = compiler->compare( cmpI_LESS, sJitTemp0.as(jtInt),
+                                                  sJitTemp1.star(jtInt, ArrayBase::lengthOffset()) );
                ExprType elemType = (ExprType)ExprTypeOf<ELEM>::value;
+               // Out of bounds - the element type's zero, as the interpreter
+               //  and the other targets read it: an Int array's read as a
+               //  String was "null", not "0"
+               if ((elemType==etInt || elemType==etFloat) && (destType==etString || destType==etObject))
+               {
+                  compiler->move(sJitTemp2.as(jtInt), (int)0);
+                  compiler->convert(sJitTemp2.as(jtInt), etInt, inDest, destType, isBoolElem());
+               }
+               else
+                  compiler->returnNull(inDest, destType);
+               JumpId writtenNull = compiler->jump();
+
+               compiler->comeFrom(lengthOk);
 
                // sJitTemp0 = index
                // sJitTemp1 = this

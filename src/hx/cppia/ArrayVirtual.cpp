@@ -9,6 +9,13 @@ namespace hx
 typedef cpp::VirtualArray_obj ArrayAnyImpl;
 #define CALL(x) x
 
+// A script may give an unsafe set any position, as Vector does not check one:
+//  outside the array it is dropped, and the array does not grow
+static inline bool canSetUnsafe(ArrayAnyImpl *inArray, int inIndex)
+{
+   return inIndex>=0 && inIndex<inArray->get_length();
+}
+
 #ifdef CPPIA_JIT
 static hx::Object * SLJIT_FUNC objGetItem(hx::Object *inObj, int inIndex)
 {
@@ -120,32 +127,40 @@ static int SLJIT_FUNC arrayPushString( ArrayAnyImpl *inArray, String *inVal)
 
 
 
+template<bool UNSAFE>
 static int SLJIT_FUNC arraySetInt( ArrayAnyImpl *inArray, int inIndex, int inVal)
 {
    TRY_NATIVE
-   inArray->set(inIndex,inVal);
+   if (!UNSAFE || canSetUnsafe(inArray,inIndex))
+      inArray->set(inIndex,inVal);
    return inVal;
    CATCH_NATIVE
    return 0;
 }
+template<bool UNSAFE>
 static hx::Object * SLJIT_FUNC arraySetObject( ArrayAnyImpl *inArray, int inIndex, hx::Object *inVal)
 {
    TRY_NATIVE
-   inArray->set(inIndex,Dynamic(inVal));
+   if (!UNSAFE || canSetUnsafe(inArray,inIndex))
+      inArray->set(inIndex,Dynamic(inVal));
    return inVal;
    CATCH_NATIVE
    return 0;
 }
+template<bool UNSAFE>
 static void SLJIT_FUNC arraySetFloat( ArrayAnyImpl *inArray, int inIndex, double *inVal)
 {
    TRY_NATIVE
-   inArray->set(inIndex,JitLoad(inVal));
+   if (!UNSAFE || canSetUnsafe(inArray,inIndex))
+      inArray->set(inIndex,JitLoad(inVal));
    CATCH_NATIVE
 }
+template<bool UNSAFE>
 static void SLJIT_FUNC arraySetString( ArrayAnyImpl *inArray, int inIndex, String *inVal)
 {
    TRY_NATIVE
-   inArray->set(inIndex,JitLoad(inVal));
+   if (!UNSAFE || canSetUnsafe(inArray,inIndex))
+      inArray->set(inIndex,JitLoad(inVal));
    CATCH_NATIVE
 }
 
@@ -197,12 +212,12 @@ static void SLJIT_FUNC runBlit( JitMultiArg *inArgs)
 template<int FUNC,int OP>
 struct ArrayBuiltinAny : public ArrayBuiltinBase
 {
+   bool unsafe;
 
-
-
-   ArrayBuiltinAny(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions)
+   ArrayBuiltinAny(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, bool inUnsafe=false)
       : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions)
    {
+      unsafe = inUnsafe;
    }
    const char *getName() HXCPP_OVERRIDE { return gArrayFuncNames[FUNC]; }
 
@@ -369,6 +384,8 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
          {
             Dynamic val = args[1]->runObject(ctx);
             BCR_CHECK;
+            if (unsafe && !canSetUnsafe(thisVal,i))
+               return val.mPtr;
             return thisVal->__SetItem(i, val).mPtr;
          }
 
@@ -905,7 +922,7 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
                {
                   case etInt:
                      args[1]->genCode(compiler, sJitArg2.as(jtInt), etInt);
-                     compiler->callNative( (void *)arraySetInt, thisVal, index, sJitArg2.as(jtInt));
+                     compiler->callNative( unsafe ? (void *)arraySetInt<true> : (void *)arraySetInt<false>, thisVal, index, sJitArg2.as(jtInt));
                      compiler->checkException();
                      compiler->convertReturnReg(etInt, inDest, destType);
                      break;
@@ -913,7 +930,7 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
                      {
                      JitTemp value(compiler, jtFloat);
                      args[1]->genCode(compiler, value, etFloat);
-                     compiler->callNative( (void *)arraySetFloat, thisVal, index, value);
+                     compiler->callNative( unsafe ? (void *)arraySetFloat<true> : (void *)arraySetFloat<false>, thisVal, index, value);
                      compiler->checkException();
                      compiler->convert(value,etFloat, inDest, destType);
                      }
@@ -922,14 +939,14 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
                      {
                      JitTemp value(compiler, jtString);
                      args[1]->genCode(compiler, value, etString);
-                     compiler->callNative( (void *)arraySetString, thisVal, index, value);
+                     compiler->callNative( unsafe ? (void *)arraySetString<true> : (void *)arraySetString<false>, thisVal, index, value);
                      compiler->checkException();
                      compiler->convert(value,etString, inDest, destType);
                      }
                      break;
                   case etObject:
                      args[1]->genCode(compiler, sJitArg2.as(jtPointer), etObject);
-                     compiler->callNative( (void *)arraySetObject, thisVal, index, sJitArg2.as(jtPointer));
+                     compiler->callNative( unsafe ? (void *)arraySetObject<true> : (void *)arraySetObject<false>, thisVal, index, sJitArg2.as(jtPointer));
                      compiler->checkException();
                      compiler->convertReturnReg(etObject, inDest, destType);
                      break;
@@ -1054,13 +1071,13 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
 
 
 
-template<int FUNC>
+template<int FUNC, int OP=(int)NoCrement::OP>
 CppiaExpr *TCreateArrayAnyBuiltin(CppiaExpr *inSrc, CppiaExpr *thisExpr, Expressions &args, bool inUnsafe = false)
 {
    if (gArrayArgCount[FUNC]!=args.size())
       throw "Bad arg count for array builtin";
 
-   return new ArrayBuiltinAny<FUNC,(int)NoCrement::OP>(inSrc, thisExpr, args);
+   return new ArrayBuiltinAny<FUNC,OP>(inSrc, thisExpr, args, inUnsafe);
    return 0;
 }
 
@@ -1113,7 +1130,7 @@ CppiaExpr *createArrayAnyBuiltin(CppiaExpr *src, CppiaExpr *inThisExpr, String f
    if (field==HX_CSTRING("__get") || field==HX_CSTRING("__unsafe_get"))
       return TCreateArrayAnyBuiltin<af__get>(src, inThisExpr, ioExpressions, field==HX_CSTRING("__unsafe_get"));
    if (field==HX_CSTRING("__set") || field==HX_CSTRING("__unsafe_set"))
-      return TCreateArrayAnyBuiltin<af__set>(src, inThisExpr, ioExpressions, field==HX_CSTRING("__unsafe_set"));
+      return TCreateArrayAnyBuiltin<af__set,aoSet>(src, inThisExpr, ioExpressions, field==HX_CSTRING("__unsafe_set"));
    if (field==HX_CSTRING("__SetSizeExact"))
       return TCreateArrayAnyBuiltin<af__SetSizeExact>(src, inThisExpr, ioExpressions);
    if (field==HX_CSTRING("blit"))
