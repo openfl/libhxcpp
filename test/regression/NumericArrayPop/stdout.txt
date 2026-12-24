@@ -1,0 +1,5 @@
+integer pops preserve values and empty null: true
+float pops preserve special values and empty null: true
+boolean pops distinguish false from empty null: true
+Int64 pops preserve precision and empty null: true
+nullable element and empty results remain null: true
