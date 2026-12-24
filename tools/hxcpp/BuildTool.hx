@@ -600,6 +600,25 @@ class BuildTool
                   someCompiled = to_be_compiled.length > 0;
                }
 
+               // The precompiled header can be made again without the objects
+               //  the cache has of it, as when trimming removed it, by this
+               //  build or by another that used other objects of it. None of
+               //  those link with the new one
+               if (useCache)
+               {
+                  var i = 0;
+                  for(file in group.mFiles)
+                  {
+                     if (!inList[i] && mCompiler.hasOlderPch(groupObjs[i], file, pchStamp))
+                     {
+                        to_be_compiled.push(file);
+                        inList[i] = true;
+                     }
+                     i++;
+                  }
+                  someCompiled = to_be_compiled.length > 0;
+               }
+
                /*
                for(i in 0...group.mFiles.length)
                {

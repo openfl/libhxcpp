@@ -216,6 +216,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         shell: bash
         run: bash test/compile_cache/trim.sh -D$HXCPP_ARCH_FLAG
+      # MSVC links an object only with the very precompiled header it was compiled with
+      - name: build tool compile cache trimming keeps precompiled headers with their objects
+        continue-on-error: ${{ inputs.warn_only }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: bash test/compile_cache/trim_pch.sh -D$HXCPP_ARCH_FLAG
       - name: build tool MSVC setup scripts with ! in the Visual Studio path
         continue-on-error: ${{ inputs.warn_only }}
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && runner.os == 'Windows' }}
