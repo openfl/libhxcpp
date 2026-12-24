@@ -51,7 +51,7 @@ jobs:
             gh release download 1.16 -R HaxeFoundation/hashlink -p 'hashlink-*-win.zip'
             7z x -y ./*.zip > /dev/null
           else
-            gh release download latest -R HaxeFoundation/hashlink -p 'hashlink-*-linux-amd64.tar.gz'
+            gh release download latest -R HaxeFoundation/hashlink -p 'hashlink-*-linux-amd64*.tar.gz'
             tar xzf ./*.tar.gz
           fi
           hl=$(find "$PWD" -type f \( -name hl -o -name hl.exe \) | head -1)
