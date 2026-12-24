@@ -65,10 +65,11 @@ package() {
       sed "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" "$ROOT/haxelib.json" > "$dir/haxelib.json"
       cp "$ROOT/run.n" "$dir/"
       sed "s/,\"[^\"]*\")/,\"$version\")/" "$ROOT/extraParams.hxml" > "$dir/extraParams.hxml"
-      # extraParams also loads the collector configuration macro, even when
-      # incremental mode is off. Keep that dependency in the test package.
+      # extraParams also loads the collector's configuration macro, even when
+      # incremental mode is off, and the scriptable host's. Keep both in the
+      # test package.
       mkdir -p "$dir/hxcpp"
-      cp "$ROOT/hxcpp/IncrementalGcConfig.hx" "$dir/hxcpp/"
+      cp "$ROOT/hxcpp/IncrementalGcConfig.hx" "$ROOT/hxcpp/ScriptableHostConfig.hx" "$dir/hxcpp/"
    else
       printf '{ "name": "%s", "version": "%s", "license": "BSD", "url": "https://example.org", "description": "stand-in", "releasenote": "", "contributors": ["nobody"], "dependencies": {} }\n' "$name" "$version" > "$dir/haxelib.json"
    fi

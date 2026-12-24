@@ -1,0 +1,19 @@
+--main Script
+-cppia bin/script.cppia
+--next
+--main Small
+-cpp bin/small
+-lib hxcpp
+-D scriptable
+--dce full
+--next
+--main Small
+-cpp bin/plain
+-lib hxcpp
+--dce no
+--next
+--main Main
+-cpp bin
+-lib hxcpp
+-D scriptable
+--dce no

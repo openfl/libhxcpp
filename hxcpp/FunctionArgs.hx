@@ -25,7 +25,17 @@ package hxcpp;
 
 	Builds that use it need `-lib hxcpp` or `-lib libhxcpp`, as
 	`hxcpp.gc.Incremental` does, and a cppia script needs a host from libhxcpp
-	6.1.1 or later.
+	6.2.0 or later: an older one does not load a script that names this class.
+
+	A host built with `-D scriptable` and one of those libraries has this class
+	whether its own code names it or not, and so has the Cppia host that comes
+	with libhxcpp. So a script that must load on other hosts too can look for it
+	by name, and do without where it is missing:
+
+	```haxe
+	var args = Type.resolveClass("hxcpp.FunctionArgs");
+	var count:Int = args == null ? -1 : Reflect.callMethod(args, Reflect.field(args, "count"), [f]);
+	```
 **/
 class FunctionArgs
 {

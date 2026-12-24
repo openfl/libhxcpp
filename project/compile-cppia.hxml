@@ -1,4 +1,6 @@
 -cp cppia
+-cp ..
+--macro hxcpp.ScriptableHostConfig.configure()
 -main Cppia
 -D scriptable
 -D dll_export=
