@@ -1,0 +1,60 @@
+length 16
+length 1048576
+get_byte: ok
+get_i16: ok
+get_ui16: ok
+get_i32: ok
+get_ui32: ok
+get_f32: ok
+get_float: ok
+get_double: ok
+set_byte: ok
+set_i16: ok
+set_ui16: ok
+set_i32: ok
+set_ui32: ok
+set_f32: ok
+set_float: ok
+set_double: ok
+Bytes.getFloat: ok
+Bytes.getDouble: ok
+Bytes.setFloat: ok
+Bytes.setDouble: ok
+Bytes.getString: ok
+getString whole: AAAAAAAAAAAAAAAA
+getString one more: threw
+getString nothing at the end: ''
+toString one more: threw
+stringReference whole: 0123456789abcdef
+stringReference one more: threw
+fill: passed, others intact true
+filled: AAAAAAAABBBBBBBB
+blit: blit out of bounds
+get_byte far out: ok
+get_i16 far out: ok
+get_ui16 far out: ok
+get_i32 far out: ok
+get_ui32 far out: ok
+get_f32 far out: ok
+get_float far out: ok
+get_double far out: ok
+set_byte far out: ok
+set_i16 far out: ok
+set_ui16 far out: ok
+set_i32 far out: ok
+set_ui32 far out: ok
+set_f32 far out: ok
+set_float far out: ok
+set_double far out: ok
+Bytes.getFloat far out: ok
+Bytes.getDouble far out: ok
+Bytes.setFloat far out: ok
+Bytes.setDouble far out: ok
+Bytes.getString far out: ok
+getString long: threw
+empty get_byte: threw
+empty set_byte: threw
+empty getDouble: threw
+empty setDouble: threw
+empty getString: threw
+empty fill: passed
