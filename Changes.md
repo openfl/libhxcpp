@@ -2,6 +2,8 @@
 libhxcpp 6.2.1 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a heap census with the incremental collector (HXCPP_GC_INCREMENTAL) finishing a cycle that was part done, where it has to start over: what the cycle had marked went uncounted, and its marking threads counted the rest in one table with no lock, which corrupted the C++ heap and could stop the program.
+
 libhxcpp 6.2.0
 ------------------------------------------------------------
 

@@ -368,6 +368,13 @@ static std::mutex *sgCensusLock = new std::mutex();
 static std::atomic<CensusRequest *> sgCensusRequest(nullptr);
 // Set while a mark fills a census request; marking is then single-threaded
 static bool sgCensus = false;
+// Whether the next full mark is to fill one. The threads that can ask are stopped
+// during a collection, so it does not change within one before MarkAll takes it.
+static inline bool CensusWaits()
+{
+   CensusRequest *census = sgCensusRequest.load();
+   return census && !census->done;
+}
 static std::unordered_map<hx::Class_obj *,CensusEntry> *sgCensusCounts = 0;
 static std::vector< std::pair<void *,bool> > *sgCensusDeferred = 0;
 namespace hx
@@ -6005,8 +6012,8 @@ public:
 
       mMarker.init();
       // Only a full mark reaches every live object
-      CensusRequest *census = inGenerational ? nullptr : sgCensusRequest.load();
-      sgCensus = census && !census->done;
+      CensusRequest *census = sgCensusRequest.load();
+      sgCensus = !inGenerational && CensusWaits();
       if (sgCensus)
       {
          sgCensusCounts = &census->counts;
@@ -6504,7 +6511,7 @@ public:
       #ifdef HXCPP_GC_INCREMENTAL
       // A slice only marks, which does not disturb the zeroing thread, so it
       //  does not wait for one that the scheduler has preempted
-      mZeroingLeft = hx::sIncrementalRequestMs > 0 && !sgCensus && !TryStopThreadJobs();
+      mZeroingLeft = hx::sIncrementalRequestMs > 0 && !CensusWaits() && !TryStopThreadJobs();
       if (!mZeroingLeft)
       #endif
          StopThreadJobs(true);
@@ -6586,8 +6593,10 @@ public:
          bool active = hx::gIncrementalActive.load(std::memory_order_relaxed);
          // A census, or Gc.trace, counts what this collection marks, so a cycle
          //  part done, whose earlier slices marked objects already, is failed and
-         //  everything marked again: finishing it undercounted (libhxcpp #453)
-         bool counting = sgCensus;
+         //  everything marked again: finishing it undercounted (libhxcpp #453).
+         //  sgCensus is set only once MarkAll takes the request, too late to ask
+         //  here: the cycle went on, and its marking threads counted unlocked.
+         bool counting = CensusWaits();
          #ifdef HXCPP_DEBUG
          counting = counting || gCollectTrace;
          #endif
