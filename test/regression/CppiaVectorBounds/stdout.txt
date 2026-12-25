@@ -1,0 +1,106 @@
+interpreted
+Int read: ok
+Int read as Float: ok
+Int read as Dynamic: ok
+Float read: ok
+Float read as Dynamic: ok
+Float32 read: ok
+Bool read: ok
+UInt8 read: ok
+Bytes.fastGet: ok
+String read: ok
+String read as Dynamic: ok
+object read: ok
+object read as Dynamic: ok
+Int write: ok
+Float write: ok
+Float32 write: ok
+Bool write: ok
+UInt8 write: ok
+String write: ok
+object write: ok
+writes as statements: ok
+Int += and ++: ok
+own Int: ok
+own Float: ok
+own Bool: ok
+own String: ok
+own Dynamic: ok
+own Dynamic by index: outside null, given 5, [1,2.5,true,last]
+shrunk by the value: length 4, element 0
+far out
+Int read: ok
+Int read as Float: ok
+Int read as Dynamic: ok
+Float read: ok
+Float read as Dynamic: ok
+Float32 read: ok
+Bool read: ok
+UInt8 read: ok
+Bytes.fastGet: ok
+String read: ok
+String read as Dynamic: ok
+object read: ok
+object read as Dynamic: ok
+Int write: ok
+Float write: ok
+Float32 write: ok
+Bool write: ok
+UInt8 write: ok
+String write: ok
+object write: ok
+writes as statements: ok
+Int += and ++: ok
+jit
+Int read: ok
+Int read as Float: ok
+Int read as Dynamic: ok
+Float read: ok
+Float read as Dynamic: ok
+Float32 read: ok
+Bool read: ok
+UInt8 read: ok
+Bytes.fastGet: ok
+String read: ok
+String read as Dynamic: ok
+object read: ok
+object read as Dynamic: ok
+Int write: ok
+Float write: ok
+Float32 write: ok
+Bool write: ok
+UInt8 write: ok
+String write: ok
+object write: ok
+writes as statements: ok
+Int += and ++: ok
+own Int: ok
+own Float: ok
+own Bool: ok
+own String: ok
+own Dynamic: ok
+own Dynamic by index: outside null, given 5, [1,2.5,true,last]
+shrunk by the value: length 4, element 0
+far out
+Int read: ok
+Int read as Float: ok
+Int read as Dynamic: ok
+Float read: ok
+Float read as Dynamic: ok
+Float32 read: ok
+Bool read: ok
+UInt8 read: ok
+Bytes.fastGet: ok
+String read: ok
+String read as Dynamic: ok
+object read: ok
+object read as Dynamic: ok
+Int write: ok
+Float write: ok
+Float32 write: ok
+Bool write: ok
+UInt8 write: ok
+String write: ok
+object write: ok
+writes as statements: ok
+Int += and ++: ok
