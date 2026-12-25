@@ -1,5 +1,5 @@
---macro haxe.macro.Compiler.define("libhxcpp","6.2.0")
---macro haxe.macro.Compiler.define("hxcpp","6.2.0")
+--macro haxe.macro.Compiler.define("libhxcpp","6.2.1")
+--macro haxe.macro.Compiler.define("hxcpp","6.2.1")
 --macro hxcpp.IncrementalGcConfig.configure()
 --macro hxcpp.ScriptableHostConfig.configure()
 --macro haxe.macro.Compiler.define("libhxcpp_typed_calls","1")
