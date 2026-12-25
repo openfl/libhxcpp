@@ -1627,6 +1627,11 @@ void __hxcpp_check_overflow(int x)
 
 unsigned char *__hxcpp_memory = 0;
 
+void __hxcpp_memory_out_of_bounds()
+{
+   hx::Throw(HX_INDEX_OUT_OF_BOUNDS);
+}
+
 void  __hxcpp_memory_memset(Array<unsigned char> &inBuffer ,int pos, int len, int value)
 {
    // Clamp the start - a negative pos would write before the buffer

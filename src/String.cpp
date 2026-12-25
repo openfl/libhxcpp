@@ -2618,10 +2618,19 @@ String _hx_utf8_replace_malformed(const unsigned char *ptr, int inUtf8Len)
 
 void __hxcpp_string_of_bytes(Array<unsigned char> &inBytes,String &outString,int pos,int len,bool inCopyPointer)
 {
+   if (len==0 && !inCopyPointer)
+   {
+      outString = String::emptyString;
+      return;
+   }
+
+   // A string over the bytes themselves starts at the first, whatever pos is
+   int start = inCopyPointer ? 0 : pos;
+   if (len<0 || start<0 || start > inBytes->length - len)
+      __hxcpp_memory_out_of_bounds();
+
    if (inCopyPointer)
       outString = String( (const char *)inBytes->GetBase(), len);
-   else if (len==0)
-      outString = String::emptyString;
    else
    {
       const unsigned char *p0 = (const unsigned char *)inBytes->GetBase();

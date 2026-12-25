@@ -668,35 +668,38 @@ inline double __hxcpp_align_get_float64( unsigned char *base, int addr)
 // Threadsafe methods - takes buffer
 HXCPP_EXTERN_CLASS_ATTRIBUTES void  __hxcpp_memory_memset(Array<unsigned char> &inBuffer ,int pos, int len, int value);
 
-inline int __hxcpp_memory_get_byte(Array<unsigned char> inBuffer ,int addr) { return inBuffer->GetBase()[addr]; }
-inline double __hxcpp_memory_get_double(Array<unsigned char> inBuffer ,int addr) {
-   return __hxcpp_align_get_float64((unsigned char *)inBuffer->GetBase(), addr);
-}
-inline float __hxcpp_memory_get_float(Array<unsigned char> inBuffer ,int addr) {
-   return __hxcpp_align_get_float32((unsigned char *)inBuffer->GetBase(), addr);
-}
-inline int __hxcpp_memory_get_i16(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<short>((unsigned char *)inBuffer->GetBase()+addr); }
-inline int __hxcpp_memory_get_i32(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<int>((unsigned char *)inBuffer->GetBase()+addr); }
-inline int __hxcpp_memory_get_ui16(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<unsigned short>((unsigned char *)inBuffer->GetBase()+addr); }
-inline int __hxcpp_memory_get_ui32(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<unsigned int>((unsigned char *)inBuffer->GetBase()+addr); }
-inline float __hxcpp_memory_get_f32(Array<unsigned char> inBuffer ,int addr) {
-   return __hxcpp_align_get_float32((unsigned char *)inBuffer->GetBase(), addr);
+[[noreturn]] HXCPP_EXTERN_CLASS_ATTRIBUTES void __hxcpp_memory_out_of_bounds();
+
+// Where a T at addr is in the buffer, or a throw if any byte of it is outside.
+// Bytes checks its own length, which a Dynamic can set, and adds the size to
+// the position, which can overflow, so this is the check that holds. Taking the
+// size from the length cannot overflow: a length is never negative.
+template<typename T>
+inline unsigned char *__hxcpp_memory_at(Array<unsigned char> &inBuffer, int addr)
+{
+   Array_obj<unsigned char> *buffer = inBuffer.operator->();
+   if (addr<0 || addr > buffer->length - (int)sizeof(T))
+      __hxcpp_memory_out_of_bounds();
+   return (unsigned char *)buffer->GetBase() + addr;
 }
 
-inline void __hxcpp_memory_set_byte(Array<unsigned char> inBuffer ,int addr,int v) { inBuffer->GetBase()[addr] = v; }
-inline void __hxcpp_memory_set_double(Array<unsigned char> inBuffer ,int addr,double v) {
-   return __hxcpp_align_set_float64((unsigned char *)inBuffer->GetBase(), addr,v);
-}
-inline void __hxcpp_memory_set_float(Array<unsigned char> inBuffer ,int addr,float v) {
-   return __hxcpp_align_set_float32((unsigned char *)inBuffer->GetBase(), addr,v);
-}
-inline void __hxcpp_memory_set_i16(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<short>((unsigned char *)inBuffer->GetBase()+addr, (short)v); }
-inline void __hxcpp_memory_set_i32(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<int>((unsigned char *)inBuffer->GetBase()+addr, v); }
-inline void __hxcpp_memory_set_ui16(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<unsigned short>((unsigned char *)inBuffer->GetBase()+addr, (unsigned short)v); }
-inline void __hxcpp_memory_set_ui32(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<unsigned int>((unsigned char *)inBuffer->GetBase()+addr, (unsigned int)v); }
-inline void __hxcpp_memory_set_f32(Array<unsigned char> inBuffer ,int addr,float v) {
-   return __hxcpp_align_set_float32((unsigned char *)inBuffer->GetBase(), addr, v);
-}
+inline int __hxcpp_memory_get_byte(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<char>(__hxcpp_memory_at<char>(inBuffer,addr)); }
+inline double __hxcpp_memory_get_double(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<double>(__hxcpp_memory_at<double>(inBuffer,addr)); }
+inline float __hxcpp_memory_get_float(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<float>(__hxcpp_memory_at<float>(inBuffer,addr)); }
+inline int __hxcpp_memory_get_i16(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<short>(__hxcpp_memory_at<short>(inBuffer,addr)); }
+inline int __hxcpp_memory_get_i32(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<int>(__hxcpp_memory_at<int>(inBuffer,addr)); }
+inline int __hxcpp_memory_get_ui16(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<unsigned short>(__hxcpp_memory_at<unsigned short>(inBuffer,addr)); }
+inline int __hxcpp_memory_get_ui32(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<unsigned int>(__hxcpp_memory_at<unsigned int>(inBuffer,addr)); }
+inline float __hxcpp_memory_get_f32(Array<unsigned char> inBuffer ,int addr) { return __hxcpp_memory_load<float>(__hxcpp_memory_at<float>(inBuffer,addr)); }
+
+inline void __hxcpp_memory_set_byte(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<char>(__hxcpp_memory_at<char>(inBuffer,addr), (char)v); }
+inline void __hxcpp_memory_set_double(Array<unsigned char> inBuffer ,int addr,double v) { __hxcpp_memory_store<double>(__hxcpp_memory_at<double>(inBuffer,addr), v); }
+inline void __hxcpp_memory_set_float(Array<unsigned char> inBuffer ,int addr,float v) { __hxcpp_memory_store<float>(__hxcpp_memory_at<float>(inBuffer,addr), v); }
+inline void __hxcpp_memory_set_i16(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<short>(__hxcpp_memory_at<short>(inBuffer,addr), (short)v); }
+inline void __hxcpp_memory_set_i32(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<int>(__hxcpp_memory_at<int>(inBuffer,addr), v); }
+inline void __hxcpp_memory_set_ui16(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<unsigned short>(__hxcpp_memory_at<unsigned short>(inBuffer,addr), (unsigned short)v); }
+inline void __hxcpp_memory_set_ui32(Array<unsigned char> inBuffer ,int addr,int v) { __hxcpp_memory_store<unsigned int>(__hxcpp_memory_at<unsigned int>(inBuffer,addr), (unsigned int)v); }
+inline void __hxcpp_memory_set_f32(Array<unsigned char> inBuffer ,int addr,float v) { __hxcpp_memory_store<float>(__hxcpp_memory_at<float>(inBuffer,addr), v); }
 
 
 // Uses global pointer...
