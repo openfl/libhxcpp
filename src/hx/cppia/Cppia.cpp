@@ -5929,20 +5929,70 @@ struct MemStackFloatReference : public CppiaExpr
 };
 
 
+// A script only reads the length of an array or a String, as Haxe declares it,
+//  though untyped lets one that writes it compile. Every position is checked
+//  against the length and the storage does not follow it, so a script that set
+//  it would reach past the storage. The module fails to load instead
+static CppiaExpr *refuseLengthWrite(CppiaModule *inModule, CppiaExpr *inLength, const char *inType)
+{
+   inModule->linkMiss(inLength, std::string("a write to ") + inType + ".length, which is read-only");
+   return new LinkMissExpr(inLength);
+}
+
+
+// The length of a typed array or a String, read in place as a field is
+template<int REFMODE>
+struct LengthReference : public MemReference<int,REFMODE>
+{
+   const char  *type;
+   CppiaModule *module;
+
+   LengthReference(CppiaExpr *inSrc, const char *inType, int inOffset, CppiaExpr *inExpr=0)
+      : MemReference<int,REFMODE>(inSrc, inOffset, inExpr), type(inType), module(0)
+   {
+   }
+   const char *getName() HXCPP_OVERRIDE { return "length"; }
+   CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
+   {
+      module = &inModule;
+      return MemReference<int,REFMODE>::link(inModule);
+   }
+   CppiaExpr *makeSetter(AssignOp op,CppiaExpr *inValue) HXCPP_OVERRIDE
+   {
+      return refuseLengthWrite(module, this, type);
+   }
+   CppiaExpr *makeCrement(CrementOp inOp) HXCPP_OVERRIDE
+   {
+      return refuseLengthWrite(module, this, type);
+   }
+};
+
+
 struct VirtualArrayLength : public CppiaIntExpr
 {
    CppiaExpr   *thisExpr;
+   CppiaModule *module;
 
    VirtualArrayLength(CppiaExpr *inSrc, CppiaExpr *inThis) : CppiaIntExpr(inSrc)
    {
       thisExpr = inThis;
+      module = 0;
    }
 
    const char *getName() HXCPP_OVERRIDE { return "length"; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
+      module = &inModule;
       thisExpr = thisExpr->link(inModule);
       return this;
+   }
+   CppiaExpr *makeSetter(AssignOp op,CppiaExpr *inValue) HXCPP_OVERRIDE
+   {
+      return refuseLengthWrite(module, this, "Array");
+   }
+   CppiaExpr *makeCrement(CrementOp inOp) HXCPP_OVERRIDE
+   {
+      return refuseLengthWrite(module, this, "Array");
    }
    int runInt(CppiaCtx *ctx) HXCPP_OVERRIDE
    {
@@ -6073,8 +6123,8 @@ struct GetFieldByLinkage : public CppiaExpr
          {
             int offset = (int) offsetof( Array_obj<int>, length );
             replace = object ?
-               (CppiaExpr*)new MemReference<int,locObj>(this,offset,object):
-               (CppiaExpr*)new MemReference<int,locThis>(this,offset);
+               (CppiaExpr*)new LengthReference<locObj>(this,"Array",offset,object):
+               (CppiaExpr*)new LengthReference<locThis>(this,"Array",offset);
          }
       }
 
@@ -6084,8 +6134,8 @@ struct GetFieldByLinkage : public CppiaExpr
          // TODO - convert into non-wrapped string length
          int offset = (int) offsetof( String, length ) + sizeof(void *);
          replace = object ?
-             (CppiaExpr*)new MemReference<int,locObj>(this,offset,object):
-             (CppiaExpr*)new MemReference<int,locThis>(this,offset);
+             (CppiaExpr*)new LengthReference<locObj>(this,"String",offset,object):
+             (CppiaExpr*)new LengthReference<locThis>(this,"String",offset);
       }
 
 

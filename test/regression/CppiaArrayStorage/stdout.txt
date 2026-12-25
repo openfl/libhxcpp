@@ -1,0 +1,108 @@
+interpreted, ints, set
+  Could not link a write to Array.length, which is read-only
+interpreted, ints, add
+  Could not link a write to Array.length, which is read-only
+interpreted, ints, increment
+  Could not link a write to Array.length, which is read-only
+interpreted, floats, set
+  Could not link a write to Array.length, which is read-only
+interpreted, floats, add
+  Could not link a write to Array.length, which is read-only
+interpreted, floats, increment
+  Could not link a write to Array.length, which is read-only
+interpreted, bools, set
+  Could not link a write to Array.length, which is read-only
+interpreted, bools, add
+  Could not link a write to Array.length, which is read-only
+interpreted, bools, increment
+  Could not link a write to Array.length, which is read-only
+interpreted, strings, set
+  Could not link a write to Array.length, which is read-only
+interpreted, strings, add
+  Could not link a write to Array.length, which is read-only
+interpreted, strings, increment
+  Could not link a write to Array.length, which is read-only
+interpreted, items, set
+  Could not link a write to Array.length, which is read-only
+interpreted, items, add
+  Could not link a write to Array.length, which is read-only
+interpreted, items, increment
+  Could not link a write to Array.length, which is read-only
+interpreted, dynamics, set
+  Could not link a write to Array.length, which is read-only
+interpreted, dynamics, add
+  Could not link a write to Array.length, which is read-only
+interpreted, dynamics, increment
+  Could not link a write to Array.length, which is read-only
+interpreted, text, set
+  Could not link a write to String.length, which is read-only
+interpreted, text, add
+  Could not link a write to String.length, which is read-only
+interpreted, text, increment
+  Could not link a write to String.length, which is read-only
+interpreted, reads
+  ints: 4, 4.5, 4
+  floats: 4, 4.5, 4
+  bools: 4, 4.5, 4
+  strings: 4, 4.5, 4
+  items: 4, 4.5, 4
+  dynamics: 4, 4.5, 4
+  text: 4, 4.5, 4
+  a loop to the length: 4
+  pushed to 4, resized to 2, [1,2]
+  resized to 5, [1,2,0,0,0]
+  set by name: 5, 4
+jit, ints, set
+  Could not link a write to Array.length, which is read-only
+jit, ints, add
+  Could not link a write to Array.length, which is read-only
+jit, ints, increment
+  Could not link a write to Array.length, which is read-only
+jit, floats, set
+  Could not link a write to Array.length, which is read-only
+jit, floats, add
+  Could not link a write to Array.length, which is read-only
+jit, floats, increment
+  Could not link a write to Array.length, which is read-only
+jit, bools, set
+  Could not link a write to Array.length, which is read-only
+jit, bools, add
+  Could not link a write to Array.length, which is read-only
+jit, bools, increment
+  Could not link a write to Array.length, which is read-only
+jit, strings, set
+  Could not link a write to Array.length, which is read-only
+jit, strings, add
+  Could not link a write to Array.length, which is read-only
+jit, strings, increment
+  Could not link a write to Array.length, which is read-only
+jit, items, set
+  Could not link a write to Array.length, which is read-only
+jit, items, add
+  Could not link a write to Array.length, which is read-only
+jit, items, increment
+  Could not link a write to Array.length, which is read-only
+jit, dynamics, set
+  Could not link a write to Array.length, which is read-only
+jit, dynamics, add
+  Could not link a write to Array.length, which is read-only
+jit, dynamics, increment
+  Could not link a write to Array.length, which is read-only
+jit, text, set
+  Could not link a write to String.length, which is read-only
+jit, text, add
+  Could not link a write to String.length, which is read-only
+jit, text, increment
+  Could not link a write to String.length, which is read-only
+jit, reads
+  ints: 4, 4.5, 4
+  floats: 4, 4.5, 4
+  bools: 4, 4.5, 4
+  strings: 4, 4.5, 4
+  items: 4, 4.5, 4
+  dynamics: 4, 4.5, 4
+  text: 4, 4.5, 4
+  a loop to the length: 4
+  pushed to 4, resized to 2, [1,2]
+  resized to 5, [1,2,0,0,0]
+  set by name: 5, 4

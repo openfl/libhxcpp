@@ -1,0 +1,118 @@
+--main Main
+-cpp bin
+-D scriptable
+--dce no
+-D dll_export=bin/host_classes.info
+--next
+-D dll_import=bin/host_classes.info
+--each
+--main Reads
+-cppia bin/reads.cppia
+--next
+--main LengthWrite
+-D target=Arrays.ints
+-D write= = 12
+-cppia bin/ints-set.cppia
+--next
+--main LengthWrite
+-D target=Arrays.ints
+-D write= += 8
+-cppia bin/ints-add.cppia
+--next
+--main LengthWrite
+-D target=Arrays.ints
+-D write=++
+-cppia bin/ints-increment.cppia
+--next
+--main LengthWrite
+-D target=Arrays.floats
+-D write= = 12
+-cppia bin/floats-set.cppia
+--next
+--main LengthWrite
+-D target=Arrays.floats
+-D write= += 8
+-cppia bin/floats-add.cppia
+--next
+--main LengthWrite
+-D target=Arrays.floats
+-D write=++
+-cppia bin/floats-increment.cppia
+--next
+--main LengthWrite
+-D target=Arrays.bools
+-D write= = 12
+-cppia bin/bools-set.cppia
+--next
+--main LengthWrite
+-D target=Arrays.bools
+-D write= += 8
+-cppia bin/bools-add.cppia
+--next
+--main LengthWrite
+-D target=Arrays.bools
+-D write=++
+-cppia bin/bools-increment.cppia
+--next
+--main LengthWrite
+-D target=Arrays.strings
+-D write= = 12
+-cppia bin/strings-set.cppia
+--next
+--main LengthWrite
+-D target=Arrays.strings
+-D write= += 8
+-cppia bin/strings-add.cppia
+--next
+--main LengthWrite
+-D target=Arrays.strings
+-D write=++
+-cppia bin/strings-increment.cppia
+--next
+--main LengthWrite
+-D target=Arrays.items
+-D write= = 12
+-cppia bin/items-set.cppia
+--next
+--main LengthWrite
+-D target=Arrays.items
+-D write= += 8
+-cppia bin/items-add.cppia
+--next
+--main LengthWrite
+-D target=Arrays.items
+-D write=++
+-cppia bin/items-increment.cppia
+--next
+--main LengthWrite
+-D target=Arrays.dynamics
+-D write= = 12
+-cppia bin/dynamics-set.cppia
+--next
+--main LengthWrite
+-D target=Arrays.dynamics
+-D write= += 8
+-cppia bin/dynamics-add.cppia
+--next
+--main LengthWrite
+-D target=Arrays.dynamics
+-D write=++
+-cppia bin/dynamics-increment.cppia
+--next
+--main LengthWrite
+-D text
+-D target=(Arrays.text:String)
+-D write= = 12
+-cppia bin/text-set.cppia
+--next
+--main LengthWrite
+-D text
+-D target=(Arrays.text:String)
+-D write= += 8
+-cppia bin/text-add.cppia
+--next
+--main LengthWrite
+-D text
+-D target=(Arrays.text:String)
+-D write=++
+-cppia bin/text-increment.cppia

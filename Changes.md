@@ -2,6 +2,8 @@
 libhxcpp 6.2.1 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a cppia script setting the length of an array or a String, which let it read and write past the storage: untyped a.length = 100000, += or ++ on an Array of Int, Float, Bool, String or a class wrote the length itself and allocated nothing, and every check of a position compares with that length, interpreted and under the JIT. The length of a String in a Dynamic could be set the same way, for every variable that held it. Haxe declares both lengths read-only, which untyped gets past, and a script that writes one fails to load now, with "Could not link a write to Array.length, which is read-only", as one that wrote an Array<Dynamic>'s did with "Bad Set expr". This includes untyped a.length = 0, which emptied an array: a.resize(0) does that. Reading a length is as fast as before
+
 libhxcpp 6.2.0
 ------------------------------------------------------------
 
