@@ -7131,23 +7131,27 @@ public:
 
       #ifdef HXCPP_GC_INCREMENTAL
       // The sweep replaces the periodic full reclaim, whose stop grows with the
-      //  heap. A full reclaim is still what catches up if the sweep falls behind,
-      //  and what gives memory back when the heap is well over its target.
+      //  heap. A full reclaim is still what gives memory back when the heap is
+      //  well over its target.
       {
          hx::IncrementalState &state = hx::IncrementalData();
-         size_t share = mAllBlocks.size()/hx::sSweepPeriod + 1;
          if (full)
          {
             state.sweepDue = 0;
             state.collectionsSinceFull = 0;
             state.fullReclaims++;
          }
-         state.sweepDue += share;
-         state.sweepBlocks = mAllBlocks.size();
+         // A cycle does not finish owing the sweep, but a collection that marks
+         //  in one stop has not touched it
+         while (state.sweepDue)
+            SweepBlocks(hx::IncrementalNextSweep());
+         state.sweepTurn = (state.sweepTurn + 1) % hx::sSweepPeriod;
+         state.sweepCursor = state.sweepTurn;
+         state.sweepDue = (gBlockInfo->size() + hx::sSweepPeriod - 1 - state.sweepTurn) / hx::sSweepPeriod;
          state.collectionsSinceFull++;
          size_t have = GetWorkingMemory();
          bool overTarget = state.collectionsSinceFull>=15 && have>sWorkingMemorySize+std::max(size_t{8}*1024*1024,sWorkingMemorySize/4);
-         sgTimeToNextTableUpdate = (state.sweepDue>share*2 || overTarget) ? 1 : 15;
+         sgTimeToNextTableUpdate = overTarget ? 1 : 15;
       }
 
       mIncrementalAllocated.store(0,std::memory_order_relaxed);
@@ -7344,10 +7348,12 @@ public:
    #ifdef HXCPP_GC_INCREMENTAL
    void SweepBlocks(size_t inFirst)
    {
-      size_t last = std::min(inFirst+hx::IncrementalSweepBatch, (size_t)mAllBlocks.size());
-      for(size_t i=inFirst;i<last;i++)
+      size_t last = std::min(inFirst + hx::IncrementalSweepBatch*hx::sSweepPeriod, (size_t)gBlockInfo->size());
+      for(size_t i=inFirst;i<last;i+=hx::sSweepPeriod)
       {
-         BlockDataInfo *block = mAllBlocks[i];
+         BlockDataInfo *block = (*gBlockInfo)[i];
+         if (!block)
+            continue;
          // A zeroing job left running may be reclaiming the block
          int expected = 0;
          while (!block->mZeroLock.compare_exchange_weak(expected, 1))

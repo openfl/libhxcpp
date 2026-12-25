@@ -550,7 +550,7 @@ jobs:
         working-directory: test/regression
         run: |
           failed=""
-          for test in GcMutationRoots GcContainerMutation IncrementalGcSlices IncrementalGcContainers IncrementalGcArrayChunks IncrementalGcDequeMoves IncrementalGcPacing IncrementalGcStartSweep IncrementalGcStats IncrementalGcFinishBoundary IncrementalGcDefaultFunc IncrementalGcVerifier IncrementalGcCounts IncrementalGcCensus IncrementalWindowsHeaders GcWeakMapChain GcWeakMapWalkCollect GenerationalFinalizerLifecycle GenerationalLargeBufferLifecycle; do
+          for test in GcMutationRoots GcContainerMutation IncrementalGcSlices IncrementalGcContainers IncrementalGcArrayChunks IncrementalGcDequeMoves IncrementalGcPacing IncrementalGcStartSweep IncrementalGcGrowthSweep IncrementalGcStats IncrementalGcFinishBoundary IncrementalGcDefaultFunc IncrementalGcVerifier IncrementalGcCounts IncrementalGcCensus IncrementalWindowsHeaders GcWeakMapChain GcWeakMapWalkCollect GenerationalFinalizerLifecycle GenerationalLargeBufferLifecycle; do
             echo "::group::incremental gc: $test"
             # The lifecycle fixtures' hxml selects generational mode; compile
             # the same Main with incremental mode here instead. Gc.trace, which

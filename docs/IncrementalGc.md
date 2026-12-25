@@ -47,7 +47,7 @@ Arrays and maps longer than 256 elements register jobs containing a managed owne
 
 No heap storage is reclaimed while marking is unfinished. Completed collection free ranges are materialized before starting a new partial mark, so lazy allocator reclamation cannot interpret partial row marks as a completed collection. The stop that finishes a cycle only counts rows and builds the free list. A block is reclaimed when it is first used, or before that by the zeroing thread, which has time to spare while the allocator catches up, so a cycle's first stop rarely finds any left to materialize. A block outside the free list waits for a later collection.
 
-A dead object keeps its start bit until something clears it, and its mark id comes round again after 16 collections. The existing collector clears them in a full reclaim every 15 collections, a stop that grows with the heap. Slices sweep a twelfth of the blocks per collection instead, as jobs on the mark queue, so steady allocation needs no full reclaim. One still runs if the sweep falls more than a collection behind, for an explicit collection, and to give memory back from a heap well over its target.
+A dead object keeps its start bit until something clears it, and its mark id comes round again after 16 collections. The existing collector clears them in a full reclaim every 15 collections, a stop that grows with the heap. Slices sweep a twelfth of the blocks per collection instead, as jobs on the mark queue, so steady allocation needs no full reclaim. Which twelfth goes by the blocks' ids, so each block has its turn every 12 collections however fast the heap grows. A full reclaim still runs after a failed cycle, for an explicit collection, and to give memory back from a heap well over its target.
 
 Detached threads transfer their unread mutation entries before their contexts are pooled or destroyed.
 
@@ -69,6 +69,7 @@ Conventional fixtures under `test/regression` cover:
 | `IncrementalGcContainers` | Resize and reorder after a partially traversed array range, with payload checks after completion |
 | `IncrementalGcArrayChunks` | Array chunks still queued at a stop, through shrinking and reallocation, and dropped with a failed cycle |
 | `IncrementalGcPacing` | Cycles spending the free space, and finishing when all allocation is in mutation scopes |
+| `IncrementalGcGrowthSweep` | Dead start bits cleared before their mark id returns while the heap grows several times over |
 | `IncrementalGcStartSweep` | Dead start bits cleared before their mark id returns, and no full reclaim, on a heap fragmented into small holes |
 | `IncrementalGcStats` | Every counter from `getStats` read by name after a finished cycle |
 | `IncrementalGcFinishBoundary` | New roots, descendants and container stores published between strong marking and finishing |

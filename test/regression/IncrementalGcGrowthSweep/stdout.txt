@@ -1,0 +1,1 @@
+start bits go before their mark id returns while the heap grows: true
