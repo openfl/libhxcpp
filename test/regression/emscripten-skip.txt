@@ -30,6 +30,7 @@ CppiaDynamicBoxes: its host is the first --next section, which -D emscripten doe
 CppiaHostArgs: processes
 CppiaHostCatchStack: its host is the first --next section, which -D emscripten does not reach
 CppiaHostClosureCalls: its host is the first --next section, which -D emscripten does not reach
+CppiaHostFunctionArgs: processes
 CppiaHostFunctionOrder: its host is the first --next section, which -D emscripten does not reach
 CppiaHostMethodEntries: its host is the first --next section, which -D emscripten does not reach
 CppiaHostMismatch: its host is the first --next section, which -D emscripten does not reach, and it checks jitted code, and Emscripten has no cppia JIT
