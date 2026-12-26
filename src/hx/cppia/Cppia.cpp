@@ -5968,6 +5968,49 @@ struct LengthReference : public MemReference<int,REFMODE>
 };
 
 
+// An array whose length a script reads, see checkArrayType
+struct ArrayCheck : public CppiaDynamicExpr
+{
+   CppiaExpr *value;
+   ArrayType type;
+   void      *vtable;
+
+   ArrayCheck(CppiaExpr *inValue, ArrayType inType) : CppiaDynamicExpr(inValue)
+   {
+      value = inValue;
+      type = inType;
+      vtable = getArrayVTable(inType);
+   }
+
+   const char *getName() HXCPP_OVERRIDE { return "ArrayCheck"; }
+   CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
+   {
+      value = value->link(inModule);
+      return this;
+   }
+   hx::Object *runObject(CppiaCtx *ctx) HXCPP_OVERRIDE
+   {
+      hx::Object *array = value->runObject(ctx);
+      BCR_CHECK;
+      if (array && *(void **)array!=vtable)
+         checkArrayType(array, type, true);
+      return array;
+   }
+   #ifdef CPPIA_JIT
+   void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
+   {
+      if (destType!=etObject)
+      {
+         value->genCode(compiler, inDest, destType);
+         return;
+      }
+      value->genCode(compiler, inDest, etObject);
+      genArrayTypeCheck(compiler, inDest, type, true);
+   }
+   #endif
+};
+
+
 struct VirtualArrayLength : public CppiaIntExpr
 {
    CppiaExpr   *thisExpr;
@@ -6117,13 +6160,13 @@ struct GetFieldByLinkage : public CppiaExpr
       {
          if (type->arrayType==arrAny)
          {
-            replace = new VirtualArrayLength(this,object);
+            replace = new VirtualArrayLength(this, object ? new ArrayCheck(object, arrAny) : object);
          }
          else
          {
             int offset = (int) offsetof( Array_obj<int>, length );
             replace = object ?
-               (CppiaExpr*)new LengthReference<locObj>(this,"Array",offset,object):
+               (CppiaExpr*)new LengthReference<locObj>(this,"Array",offset,new ArrayCheck(object, type->arrayType)):
                (CppiaExpr*)new LengthReference<locThis>(this,"Array",offset);
          }
       }

@@ -8,9 +8,20 @@
 namespace hx
 {
 
+// See checkArrayType
+static inline void checkByteArray(hx::Object *inArray)
+{
+   static void *bytes = getArrayVTable(arrUnsignedChar);
+   if (inArray && *(void **)inArray!=bytes)
+      checkArrayType(inArray, arrUnsignedChar);
+}
+
 template<> inline Array<unsigned char> &runValue(Array<unsigned char> &outValue, CppiaCtx *ctx, CppiaExpr *expr)
 {
    outValue.mPtr = (Array_obj<unsigned char>*) expr->runObject(ctx);
+   // An exception on its way out leaves no array here
+   if (outValue.mPtr && !ctx->breakContReturn && !ctx->exception)
+      checkByteArray(outValue.mPtr);
    return outValue;
 }
 
@@ -62,6 +73,7 @@ struct BuiltinArg< Array<unsigned char> >
    static Array<unsigned char> get(hx::Object *inValue)
    {
       Array<unsigned char> result;
+      checkByteArray(inValue);
       result.mPtr = (Array_obj<unsigned char>*)inValue;
       return result;
    }
