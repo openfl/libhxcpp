@@ -368,6 +368,13 @@ static std::mutex *sgCensusLock = new std::mutex();
 static std::atomic<CensusRequest *> sgCensusRequest(nullptr);
 // Set while a mark fills a census request; marking is then single-threaded
 static bool sgCensus = false;
+// Whether the next full mark is to fill one. The threads that can ask are stopped
+// during a collection, so it does not change within one before MarkAll takes it.
+static inline bool CensusWaits()
+{
+   CensusRequest *census = sgCensusRequest.load();
+   return census && !census->done;
+}
 static std::unordered_map<hx::Class_obj *,CensusEntry> *sgCensusCounts = 0;
 static std::vector< std::pair<void *,bool> > *sgCensusDeferred = 0;
 namespace hx
@@ -6005,8 +6012,8 @@ public:
 
       mMarker.init();
       // Only a full mark reaches every live object
-      CensusRequest *census = inGenerational ? nullptr : sgCensusRequest.load();
-      sgCensus = census && !census->done;
+      CensusRequest *census = sgCensusRequest.load();
+      sgCensus = !inGenerational && CensusWaits();
       if (sgCensus)
       {
          sgCensusCounts = &census->counts;
@@ -6504,7 +6511,7 @@ public:
       #ifdef HXCPP_GC_INCREMENTAL
       // A slice only marks, which does not disturb the zeroing thread, so it
       //  does not wait for one that the scheduler has preempted
-      mZeroingLeft = hx::sIncrementalRequestMs > 0 && !sgCensus && !TryStopThreadJobs();
+      mZeroingLeft = hx::sIncrementalRequestMs > 0 && !CensusWaits() && !TryStopThreadJobs();
       if (!mZeroingLeft)
       #endif
          StopThreadJobs(true);
@@ -6586,8 +6593,10 @@ public:
          bool active = hx::gIncrementalActive.load(std::memory_order_relaxed);
          // A census, or Gc.trace, counts what this collection marks, so a cycle
          //  part done, whose earlier slices marked objects already, is failed and
-         //  everything marked again: finishing it undercounted (libhxcpp #453)
-         bool counting = sgCensus;
+         //  everything marked again: finishing it undercounted (libhxcpp #453).
+         //  sgCensus is set only once MarkAll takes the request, too late to ask
+         //  here: the cycle went on, and its marking threads counted unlocked.
+         bool counting = CensusWaits();
          #ifdef HXCPP_DEBUG
          counting = counting || gCollectTrace;
          #endif
@@ -7122,23 +7131,27 @@ public:
 
       #ifdef HXCPP_GC_INCREMENTAL
       // The sweep replaces the periodic full reclaim, whose stop grows with the
-      //  heap. A full reclaim is still what catches up if the sweep falls behind,
-      //  and what gives memory back when the heap is well over its target.
+      //  heap. A full reclaim is still what gives memory back when the heap is
+      //  well over its target.
       {
          hx::IncrementalState &state = hx::IncrementalData();
-         size_t share = mAllBlocks.size()/hx::sSweepPeriod + 1;
          if (full)
          {
             state.sweepDue = 0;
             state.collectionsSinceFull = 0;
             state.fullReclaims++;
          }
-         state.sweepDue += share;
-         state.sweepBlocks = mAllBlocks.size();
+         // A cycle does not finish owing the sweep, but a collection that marks
+         //  in one stop has not touched it
+         while (state.sweepDue)
+            SweepBlocks(hx::IncrementalNextSweep());
+         state.sweepTurn = (state.sweepTurn + 1) % hx::sSweepPeriod;
+         state.sweepCursor = state.sweepTurn;
+         state.sweepDue = (gBlockInfo->size() + hx::sSweepPeriod - 1 - state.sweepTurn) / hx::sSweepPeriod;
          state.collectionsSinceFull++;
          size_t have = GetWorkingMemory();
          bool overTarget = state.collectionsSinceFull>=15 && have>sWorkingMemorySize+std::max(size_t{8}*1024*1024,sWorkingMemorySize/4);
-         sgTimeToNextTableUpdate = (state.sweepDue>share*2 || overTarget) ? 1 : 15;
+         sgTimeToNextTableUpdate = overTarget ? 1 : 15;
       }
 
       mIncrementalAllocated.store(0,std::memory_order_relaxed);
@@ -7335,10 +7348,12 @@ public:
    #ifdef HXCPP_GC_INCREMENTAL
    void SweepBlocks(size_t inFirst)
    {
-      size_t last = std::min(inFirst+hx::IncrementalSweepBatch, (size_t)mAllBlocks.size());
-      for(size_t i=inFirst;i<last;i++)
+      size_t last = std::min(inFirst + hx::IncrementalSweepBatch*hx::sSweepPeriod, (size_t)gBlockInfo->size());
+      for(size_t i=inFirst;i<last;i+=hx::sSweepPeriod)
       {
-         BlockDataInfo *block = mAllBlocks[i];
+         BlockDataInfo *block = (*gBlockInfo)[i];
+         if (!block)
+            continue;
          // A zeroing job left running may be reclaiming the block
          int expected = 0;
          while (!block->mZeroLock.compare_exchange_weak(expected, 1))

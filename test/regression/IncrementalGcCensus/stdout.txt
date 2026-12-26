@@ -1,0 +1,3 @@
+a cycle was part done: true
+right in 40 of 40
+kept 20000

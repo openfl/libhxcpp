@@ -26,8 +26,10 @@ static const double sPaceSpend = 1.5;
 static const double sPacePressure = 0.75;
 
 // A dead object keeps its start bit until something clears it, and its mark id
-// comes round again after 16 collections. Each collection owes the sweep this
-// share of the blocks, so every block is swept well before that.
+// comes round again after 16 collections. Each collection owes the sweep the
+// blocks whose ids fall on its turn, one of this many, so every block is swept
+// well before that however many join in the meantime. A cursor through a share
+// of all blocks took longer over a heap that grew.
 static const int sSweepPeriod = 12;
 enum { IncrementalSweepBatch = 8 };
 static bool IncrementalSweepBlocks(Object *, size_t &ioBlock, size_t &, MarkContext *);
@@ -59,10 +61,10 @@ struct IncrementalState
    std::atomic<double> sliceCredit{0};
    std::atomic<size_t> lastSliceAllocated{0};
    std::atomic<double> lastSliceEnd{0};
-   // Blocks owed to the sweep, and where it has reached
+   // Blocks owed to the sweep, the next one's id, and whose turn it is
    size_t sweepDue = 0;
    size_t sweepCursor = 0;
-   size_t sweepBlocks = 0;
+   size_t sweepTurn = 0;
    size_t sweepPerSlice = 1;
    int collectionsSinceFull = 0;
    uint64_t fullReclaims = 0;
@@ -432,27 +434,32 @@ static bool IncrementalQueueChunks(IncrementalRangeJob &ioJob, int inBatch)
    return ioJob.cursor >= length;
 }
 
-// Queues up to inBlocks of what the sweep is owed. Blocks only join mAllBlocks
-// before the cursor by moving later ones along, so a job that runs late can
-// repeat a block but the cursor misses none.
+// Takes the next batch from what the sweep is owed, and returns its first id
+static size_t IncrementalNextSweep()
+{
+   IncrementalState &state = IncrementalData();
+   size_t first = state.sweepCursor;
+   state.sweepCursor += IncrementalSweepBatch * sSweepPeriod;
+   state.sweepDue -= std::min(state.sweepDue, static_cast<size_t>(IncrementalSweepBatch));
+   return first;
+}
+
+// Queues up to inBlocks of what the sweep is owed. A block keeps its id, and one
+// that joins later has no start bits to clear yet.
 static void IncrementalQueueSweep(size_t inBlocks)
 {
    IncrementalState &state = IncrementalData();
    size_t blocks = std::min(inBlocks, state.sweepDue);
    for (size_t done = 0; done < blocks; done += IncrementalSweepBatch)
    {
-      if (state.sweepCursor >= state.sweepBlocks)
-         state.sweepCursor = 0;
       MarkChunk *chunk = sGlobalChunks.alloc();
       chunk->count = MarkChunk::RANGE_CHUNK_JOB;
       chunk->rangeOwner = nullptr;
       chunk->rangeScan = IncrementalSweepBlocks;
-      chunk->rangeStart = state.sweepCursor;
+      chunk->rangeStart = IncrementalNextSweep();
       sGlobalChunks.pushJob(chunk, false);
-      state.sweepCursor += IncrementalSweepBatch;
       state.work++;
    }
-   state.sweepDue -= std::min(state.sweepDue, (blocks + IncrementalSweepBatch - 1) / IncrementalSweepBatch * IncrementalSweepBatch);
 }
 
 static bool IncrementalDrain(MarkContext *inCtx, void (*inProcess)(MarkContext *, void *), void *inData)
