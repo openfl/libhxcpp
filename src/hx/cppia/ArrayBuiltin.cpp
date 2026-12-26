@@ -366,7 +366,9 @@ struct ArraySetter : public ArrayBuiltinBase
                                             sJitTemp0.star(jtInt, ArrayBase::lengthOffset()) );
 
 
-         JumpId enough = compiler->compare( cmpI_LESS, sJitTemp1.as(jtInt),
+         // Signed: the allocated size of an array over storage that is not its
+         // own is -1, which has no room and must not be taken for the most
+         JumpId enough = compiler->compare( cmpI_SIG_LESS, sJitTemp1.as(jtInt),
                                             sJitTemp0.star(jtInt, ArrayBase::allocOffset()) );
          // Make some room
          compiler->callNative( (void *)array_expand_size,  sJitTemp0.as(jtPointer), sJitTemp1.as(jtInt) );
@@ -1428,7 +1430,8 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                args[0]->genCode(compiler, tempVal, elemType);
 
                compiler->move(sJitTemp0, arrayThis);
-               JumpId enough = compiler->compare( cmpI_LESS, sJitTemp0.star(jtInt, ArrayBase::lengthOffset()),
+               // Signed, see the aoSet path - the allocated size can be -1
+               JumpId enough = compiler->compare( cmpI_SIG_LESS, sJitTemp0.star(jtInt, ArrayBase::lengthOffset()),
                                                              sJitTemp0.star(jtInt, ArrayBase::allocOffset()) );
 
                compiler->callNative( (void *)array_expand,  sJitTemp0 );
@@ -1532,8 +1535,9 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                   JumpId enoughLength = compiler->compare( cmpI_LESS, sJitTemp1.as(jtInt),
                                                                  sJitTemp0.star(jtInt, ArrayBase::lengthOffset()) );
 
-                  // Not in length, but maybe enough range
-                  JumpId enoughAlloc = compiler->compare( cmpI_LESS, sJitTemp1.as(jtInt),
+                  // Not in length, but maybe enough range.  Signed, see the
+                  // aoSet path - the allocated size can be -1
+                  JumpId enoughAlloc = compiler->compare( cmpI_SIG_LESS, sJitTemp1.as(jtInt),
                                                                      sJitTemp0.star(jtInt, ArrayBase::allocOffset()) );
 
                   // result comes back in sJitTemp0

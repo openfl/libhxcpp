@@ -22,6 +22,7 @@ ConditionTimedWait: threads
 CppiaAdoptInstances: threads (std::thread, which needs a pthreads build)
 CppiaAdoptLayouts: compares the cppia JIT, which Emscripten has not
 CppiaArrayAccess: its host is the first --next section, which -D emscripten does not reach
+CppiaArrayStorage: its host is the first --next section, which -D emscripten does not reach
 CppiaBreakpoints: threads
 CppiaBytesBufferBounds: its host is the first --next section, which -D emscripten does not reach
 CppiaCheckPointer: its host is the first --next section, which -D emscripten does not reach
