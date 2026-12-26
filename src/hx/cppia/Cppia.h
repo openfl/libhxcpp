@@ -271,14 +271,53 @@ struct CppiaDynamicExpr : public CppiaExpr
 };
 
 
+#ifdef HXCPP_CPPIA_CHECK_POINTER
+   #ifdef HXCPP_GC_CHECK_POINTER
+      #define CPPIA_CHECK(obj) if (!obj) NullReference("Object", false);  GCCheckPointer(obj);
+   #else
+      #define CPPIA_CHECK(obj) if (!obj) NullReference("Object", false);
+   #endif
+#else
+   #define CPPIA_CHECK(obj) { }
+#endif
+
+// A script says what an array holds, and with untyped or a cast it can say what the
+//  array does not hold: 4 bytes used as an Array<Float> were read and written 8 bytes
+//  a position, past the storage, with every position below the length. So each use of
+//  an array compares its vtable, which tells the arrays of one type from every other
+//  object, with that of the type the script gives it. Any other vtable comes here,
+//  and an object that is not such an array is an invalid cast. A script calls a host's
+//  array of Int64s one of objects, as it has no type for it. inInt64s lets that pass,
+//  for a use that asks the array for its elements or moves them as they are
+void checkArrayType(hx::Object *inArray, ArrayType inType, bool inInt64s=false);
+// The vtable of the arrays of inType
+void *getArrayVTable(ArrayType inType);
+#ifdef CPPIA_JIT
+// The same check in jitted code, after the null check. inArray keeps the array
+void genArrayTypeCheck(CppiaCompiler *compiler, const JitVal &inArray, ArrayType inType, bool inInt64s=false);
+#endif
+
 struct ArrayBuiltinBase : public CppiaExpr
 {
    CppiaExpr *thisExpr;
    Expressions args;
+   ArrayType arrayType;
+   void *arrayVTable;
 
-   ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions);
+   ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, ArrayType inType);
    const char *getName() HXCPP_OVERRIDE;
    CppiaExpr *link(CppiaModule &inData) HXCPP_OVERRIDE;
+
+   // Checks an object used as an array of arrayType, before anything in it is
+   inline void checkArray(hx::Object *inArray, bool inInt64s=false)
+   {
+      CPPIA_CHECK(inArray);
+      if (inArray && *(void **)inArray!=arrayVTable)
+         checkArrayType(inArray, arrayType, inInt64s);
+   }
+   #ifdef CPPIA_JIT
+   void genArrayCheck(CppiaCompiler *compiler, const JitVal &inArray, bool inInt64s=false);
+   #endif
 };
 
 CppiaExpr *createArrayAnyBuiltin(CppiaExpr *src,
@@ -1092,16 +1131,6 @@ public:
    #define CPPIA_STACK_FRAME(expr)
 #endif
 
-
-#ifdef HXCPP_CPPIA_CHECK_POINTER
-   #ifdef HXCPP_GC_CHECK_POINTER
-      #define CPPIA_CHECK(obj) if (!obj) NullReference("Object", false);  GCCheckPointer(obj);
-   #else
-      #define CPPIA_CHECK(obj) if (!obj) NullReference("Object", false);
-   #endif
-#else
-   #define CPPIA_CHECK(obj) { }
-#endif
 
 #ifdef HXCPP_CHECK_POINTER
    #define CPPIA_CHECK_FUNC(obj) if (!obj) Dynamic::ThrowBadFunctionError(); GCCheckPointer(obj);

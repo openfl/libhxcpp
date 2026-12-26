@@ -1,0 +1,13 @@
+--main Main
+-cpp bin
+-D scriptable
+--dce no
+-D dll_export=bin/host_classes.info
+--next
+-D dll_import=bin/host_classes.info
+--each
+--main Pairs
+-cppia bin/pairs.cppia
+--next
+--main Calls
+-cppia bin/calls.cppia

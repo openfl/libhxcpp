@@ -1,0 +1,88 @@
+interpreted, pairs
+  42 of 42 pairs refused
+  bytes: 1, null, null, 4
+  bools: false, null, null, 4
+  ints: 1, null, null, 4
+  singles: 1.5, null, null, 4
+  floats: 1.5, null, null, 4
+  strings: in, null, null, 4
+  items: in, null, null, 4
+  bytes as dynamics: 1, null, null, 4
+  bools as dynamics: false, null, null, 4
+  ints as dynamics: 1, null, null, 4
+  singles as dynamics: 1.5, null, null, 4
+  floats as dynamics: 1.5, null, null, 4
+  strings as dynamics: in, null, null, 4
+  items as dynamics: in, null, null, 4
+  dynamics as ints: 1, null, null, 4
+  dynamics as floats: 1.5, null, null, 4
+interpreted, calls
+  bytes as floats: 37 calls, all refused
+  items as floats: 37 calls, all refused
+  floats: 37 calls, all passed
+  strings as bytes: 12 calls, all refused
+  bytes: 12 calls, all passed
+  an item as floats: 37 calls, all refused
+  a blit from bytes to floats: 1 calls, all passed
+  a blit from strings to floats: 1 calls, all passed
+  a blit from an item to floats: blit from: blit out of bounds
+  int64s, length: 3
+  int64s, a[i]: 2
+  int64s, a[i] as a String: 2
+  int64s, a[i] past the end: 0
+  int64s, for in: 1 2 3
+  int64s, join: 1 2 3
+  int64s, toString: [1,2,3]
+  int64s, reverse: [3,2,1]
+  int64s, resize: [1,2]
+  int64s, setSize: [1,2,3,0]
+  int64s, blit from: 7 2 3
+  int64s, a[i] = v: Invalid Cast
+  int64s, push: Invalid Cast
+  int64s, pop: Invalid Cast
+  int64s, copy: Invalid Cast
+  int64s, indexOf: Invalid Cast
+jit, pairs
+  42 of 42 pairs refused
+  bytes: 1, null, null, 4
+  bools: false, null, null, 4
+  ints: 1, null, null, 4
+  singles: 1.5, null, null, 4
+  floats: 1.5, null, null, 4
+  strings: in, null, null, 4
+  items: in, null, null, 4
+  bytes as dynamics: 1, null, null, 4
+  bools as dynamics: false, null, null, 4
+  ints as dynamics: 1, null, null, 4
+  singles as dynamics: 1.5, null, null, 4
+  floats as dynamics: 1.5, null, null, 4
+  strings as dynamics: in, null, null, 4
+  items as dynamics: in, null, null, 4
+  dynamics as ints: 1, null, null, 4
+  dynamics as floats: 1.5, null, null, 4
+jit, calls
+  bytes as floats: 37 calls, all refused
+  items as floats: 37 calls, all refused
+  floats: 37 calls, all passed
+  strings as bytes: 12 calls, all refused
+  bytes: 12 calls, all passed
+  an item as floats: 37 calls, all refused
+  a blit from bytes to floats: 1 calls, all passed
+  a blit from strings to floats: 1 calls, all passed
+  a blit from an item to floats: blit from: blit out of bounds
+  int64s, length: 3
+  int64s, a[i]: 2
+  int64s, a[i] as a String: 2
+  int64s, a[i] past the end: 0
+  int64s, for in: 1 2 3
+  int64s, join: 1 2 3
+  int64s, toString: [1,2,3]
+  int64s, reverse: [3,2,1]
+  int64s, resize: [1,2]
+  int64s, setSize: [1,2,3,0]
+  int64s, blit from: 7 2 3
+  int64s, a[i] = v: Invalid Cast
+  int64s, push: Invalid Cast
+  int64s, pop: Invalid Cast
+  int64s, copy: Invalid Cast
+  int64s, indexOf: Invalid Cast
