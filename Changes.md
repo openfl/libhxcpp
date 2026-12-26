@@ -1,5 +1,5 @@
 
-libhxcpp 6.2.1 (unreleased)
+libhxcpp 6.2.1
 ------------------------------------------------------------
 
 * Fixed the incremental collector (HXCPP_GC_INCREMENTAL) following a pointer to an object freed 17 collections before, which stopped a program whose heap grew quickly, as a game's does while it loads. A dead object's start bit is cleared by a sweep before its mark id comes round again after 16 collections, but the sweep went through a share of the blocks there were at each collection, so on a heap that nearly doubled meanwhile it took more than 16 to come back to a block. A stale value on a stack that pointed at such an object then passed for a reference to a live one. Each block has a turn of its own now, every 12 collections
