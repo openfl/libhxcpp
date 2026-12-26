@@ -16,12 +16,14 @@ class Arrays {
 
 	static final guardedInts = new Guarded<Int>(1, 99);
 	static final guardedFloats = new Guarded<Float>(1.5, 99.5);
+	static final guardedSingles = new Guarded<cpp.Float32>(1.5, 99.5);
 	static final guardedBools = new Guarded<Bool>(false, true);
 	static final guardedStrings = new Guarded<String>("in", "out");
 	static final guardedItems = new Guarded<Item>(new Item("in"), new Item("out"));
 
 	public static final ints = guardedInts.view;
 	public static final floats = guardedFloats.view;
+	public static final singles = guardedSingles.view;
 	public static final bools = guardedBools.view;
 	public static final strings = guardedStrings.view;
 	public static final items = guardedItems.view;
@@ -32,6 +34,7 @@ class Arrays {
 	public static function reset() {
 		guardedInts.reset();
 		guardedFloats.reset();
+		guardedSingles.reset();
 		guardedBools.reset();
 		guardedStrings.reset();
 		guardedItems.reset();
@@ -40,6 +43,10 @@ class Arrays {
 	}
 
 	public static function intact():Bool
-		return guardedInts.intact() && guardedFloats.intact() && guardedBools.intact()
+		return guardedInts.intact() && guardedFloats.intact() && guardedSingles.intact() && guardedBools.intact()
 			&& guardedStrings.intact() && guardedItems.intact();
+
+	public static function changed():Int
+		return guardedInts.changed() + guardedFloats.changed() + guardedSingles.changed() + guardedBools.changed()
+			+ guardedStrings.changed() + guardedItems.changed();
 }

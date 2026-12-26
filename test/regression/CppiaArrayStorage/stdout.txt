@@ -52,6 +52,49 @@ interpreted, reads
   pushed to 4, resized to 2, [1,2]
   resized to 5, [1,2,0,0,0]
   set by name: 5, 4
+interpreted, views
+  ints
+    the last element: [1,1,1,5], 1 changed in the storage, none around it
+    one past the end: [1,1,1,1,1], 0 changed in the storage, none around it
+    further out: [1,1,1,1,0,0,1], 0 changed in the storage, none around it
+    further out with __set: [1,1,1,1,0,0,1], 0 changed in the storage, none around it
+    push: [1,1,1,1,1], 0 changed in the storage, none around it
+    pop and push: [1,1,1,1], 1 changed in the storage, none around it
+  floats
+    the last element: [1.5,1.5,1.5,5.5], 1 changed in the storage, none around it
+    one past the end: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    further out: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    further out with __set: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    push: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    pop and push: [1.5,1.5,1.5,1.5], 1 changed in the storage, none around it
+  singles
+    the last element: [1.5,1.5,1.5,5.5], 1 changed in the storage, none around it
+    one past the end: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    further out: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    further out with __set: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    push: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    pop and push: [1.5,1.5,1.5,1.5], 1 changed in the storage, none around it
+  bools
+    the last element: [false,false,false,true], 1 changed in the storage, none around it
+    one past the end: [false,false,false,false,false], 0 changed in the storage, none around it
+    further out: [false,false,false,false,false,false,false], 0 changed in the storage, none around it
+    further out with __set: [false,false,false,false,false,false,false], 0 changed in the storage, none around it
+    push: [false,false,false,false,false], 0 changed in the storage, none around it
+    pop and push: [false,false,false,false], 0 changed in the storage, none around it
+  strings
+    the last element: [in,in,in,other], 1 changed in the storage, none around it
+    one past the end: [in,in,in,in,in], 0 changed in the storage, none around it
+    further out: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    further out with __set: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    push: [in,in,in,in,in], 0 changed in the storage, none around it
+    pop and push: [in,in,in,in], 1 changed in the storage, none around it
+  items
+    the last element: [in,in,in,other], 1 changed in the storage, none around it
+    one past the end: [in,in,in,in,in], 0 changed in the storage, none around it
+    further out: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    further out with __set: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    push: [in,in,in,in,in], 0 changed in the storage, none around it
+    pop and push: [in,in,in,in], 1 changed in the storage, none around it
 jit, ints, set
   Could not link a write to Array.length, which is read-only
 jit, ints, add
@@ -106,3 +149,46 @@ jit, reads
   pushed to 4, resized to 2, [1,2]
   resized to 5, [1,2,0,0,0]
   set by name: 5, 4
+jit, views
+  ints
+    the last element: [1,1,1,5], 1 changed in the storage, none around it
+    one past the end: [1,1,1,1,1], 0 changed in the storage, none around it
+    further out: [1,1,1,1,0,0,1], 0 changed in the storage, none around it
+    further out with __set: [1,1,1,1,0,0,1], 0 changed in the storage, none around it
+    push: [1,1,1,1,1], 0 changed in the storage, none around it
+    pop and push: [1,1,1,1], 1 changed in the storage, none around it
+  floats
+    the last element: [1.5,1.5,1.5,5.5], 1 changed in the storage, none around it
+    one past the end: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    further out: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    further out with __set: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    push: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    pop and push: [1.5,1.5,1.5,1.5], 1 changed in the storage, none around it
+  singles
+    the last element: [1.5,1.5,1.5,5.5], 1 changed in the storage, none around it
+    one past the end: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    further out: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    further out with __set: [1.5,1.5,1.5,1.5,0,0,1.5], 0 changed in the storage, none around it
+    push: [1.5,1.5,1.5,1.5,1.5], 0 changed in the storage, none around it
+    pop and push: [1.5,1.5,1.5,1.5], 1 changed in the storage, none around it
+  bools
+    the last element: [false,false,false,true], 1 changed in the storage, none around it
+    one past the end: [false,false,false,false,false], 0 changed in the storage, none around it
+    further out: [false,false,false,false,false,false,false], 0 changed in the storage, none around it
+    further out with __set: [false,false,false,false,false,false,false], 0 changed in the storage, none around it
+    push: [false,false,false,false,false], 0 changed in the storage, none around it
+    pop and push: [false,false,false,false], 0 changed in the storage, none around it
+  strings
+    the last element: [in,in,in,other], 1 changed in the storage, none around it
+    one past the end: [in,in,in,in,in], 0 changed in the storage, none around it
+    further out: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    further out with __set: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    push: [in,in,in,in,in], 0 changed in the storage, none around it
+    pop and push: [in,in,in,in], 1 changed in the storage, none around it
+  items
+    the last element: [in,in,in,other], 1 changed in the storage, none around it
+    one past the end: [in,in,in,in,in], 0 changed in the storage, none around it
+    further out: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    further out with __set: [in,in,in,in,null,null,in], 0 changed in the storage, none around it
+    push: [in,in,in,in,in], 0 changed in the storage, none around it
+    pop and push: [in,in,in,in], 1 changed in the storage, none around it

@@ -30,6 +30,8 @@ class Main {
 			Arrays.reset();
 			Sys.println('${jit ? "jit" : "interpreted"}, reads');
 			run("reads");
+			Sys.println('${jit ? "jit" : "interpreted"}, views');
+			run("views");
 		}
 	}
 }

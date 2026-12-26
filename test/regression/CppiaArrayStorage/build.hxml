@@ -9,6 +9,9 @@
 --main Reads
 -cppia bin/reads.cppia
 --next
+--main Views
+-cppia bin/views.cppia
+--next
 --main LengthWrite
 -D target=Arrays.ints
 -D write= = 12

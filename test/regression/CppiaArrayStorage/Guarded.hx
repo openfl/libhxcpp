@@ -30,6 +30,15 @@ class Guarded<T> {
 		return true;
 	}
 
+	// How many of the array's own elements are not as they were
+	public function changed():Int {
+		var count = 0;
+		for (i in Arrays.BEFORE...Arrays.BEFORE + Arrays.SIZE)
+			if (block[i] != inside)
+				count++;
+		return count;
+	}
+
 	inline function isInside(i:Int):Bool
 		return i >= Arrays.BEFORE && i < Arrays.BEFORE + Arrays.SIZE;
 }
