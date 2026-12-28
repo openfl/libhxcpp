@@ -268,6 +268,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         shell: bash
         run: bash test/same_second/check.sh -D$HXCPP_ARCH_FLAG
+      # A header no depend named, a flag or an older source left the old objects until a clean
+      - name: build tool compiles again what a change to its inputs or flags reaches
+        continue-on-error: ${{ inputs.warn_only }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: bash test/changed_inputs/check.sh -D$HXCPP_ARCH_FLAG
       - name: build tool fails again after a step after the link failed
         continue-on-error: ${{ inputs.warn_only }}
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && runner.os == 'Windows' }}

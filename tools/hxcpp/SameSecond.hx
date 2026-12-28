@@ -11,6 +11,8 @@ import sys.FileSystem;
 //  last object often does. So when an input has the time of the output made
 //  from it, the output keeps a record of what the input held, and the input
 //  is newer when it holds something else. Without a record, it is newer.
+//  A link keeps its in its .hash file. What an object was compiled from is
+//  compared whole (ObjRecord).
 class SameSecond
 {
    // A line for each of inInputs with the time of inOutput, made just now.
@@ -55,53 +57,6 @@ class SameSecond
          return false;
       }
       return true;
-   }
-
-   // The record beside an object
-   public static function getObjRecord(inObj:String):String
-   {
-      return inObj + ".tie";
-   }
-
-   public static function readObjRecord(inObj:String):Array<String>
-   {
-      var name = getObjRecord(inObj);
-      try
-      {
-         if (FileSystem.exists(name))
-            return sys.io.File.getContent(name).split("\n");
-      }
-      catch(e:Dynamic) { }
-      return null;
-   }
-
-   // Before an object is made again: the record of the last one does not
-   //  tell what the next one is made from
-   public static function forgetObjRecord(inObj:String)
-   {
-      var name = getObjRecord(inObj);
-      try
-      {
-         if (FileSystem.exists(name))
-            FileSystem.deleteFile(name);
-      }
-      catch(e:Dynamic) { }
-   }
-
-   public static function writeObjRecord(inObj:String, inInputs:Array<String>)
-   {
-      var lines = record(inObj, inInputs);
-      if (lines.length>0)
-      {
-         try
-         {
-            sys.io.File.saveContent(getObjRecord(inObj), lines.join("\n"));
-         }
-         catch(e:Dynamic)
-         {
-            forgetObjRecord(inObj);
-         }
-      }
    }
 
    static function line(inName:String)

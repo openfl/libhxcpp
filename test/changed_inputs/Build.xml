@@ -1,0 +1,24 @@
+<xml>
+<include name="${HXCPP}/build-tool/BuildCommon.xml"/>
+<files id="listed">
+  <depend name="listed.h"/>
+</files>
+<files id="main">
+  <depend files="listed"/>
+  <compilerflag value="-Iwith space"/>
+  <compilerflag value="-DFLAG=5" if="WANT_FLAG"/>
+  <file name="main.cpp"/>
+  <file name="value.cpp"/>
+  <file name="other.cpp"/>
+</files>
+<files id="pre">
+  <precompiledheader name="pre" dir="."/>
+  <compilerflag value="-I."/>
+  <file name="pre_one.cpp"/>
+  <file name="pre_two.cpp"/>
+</files>
+<target id="default" output="prog" tool="linker" toolid="exe">
+  <files id="main"/>
+  <files id="pre"/>
+</target>
+</xml>

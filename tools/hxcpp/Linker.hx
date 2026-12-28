@@ -64,6 +64,37 @@ class Linker
       return false;
    }
 
+   // What tells that a file a link reads took another's place, whichever is
+   //  newer: a library of another version can be older than the program, as can
+   //  an object compiled after the clock was set back. That is an object's
+   //  record of what it was compiled from, and any other's date and size. A
+   //  file in the cache is named by what it holds, and its name was compared
+   static function getStamps(inFiles:Array<String>):String
+   {
+      var stamps = new Array<String>();
+      for(file in inFiles)
+      {
+         if (CompileCache.hasCache && StringTools.startsWith(file, CompileCache.compileCache + "/"))
+            continue;
+         var record = ObjRecord.getRecord(file);
+         if (record!=null)
+         {
+            stamps.push(record);
+            continue;
+         }
+         try
+         {
+            var stat = FileSystem.stat(file);
+            stamps.push(stat.mtime.getTime() + " " + stat.size);
+         }
+         catch(e:Dynamic)
+         {
+            stamps.push("none");
+         }
+      }
+      return Md5.encode(stamps.join(";"));
+   }
+
    function getSimpleFilename(inTarget:Target)
    {
       var ext = inTarget.getExt(mExt);
@@ -176,8 +207,8 @@ class Linker
       //  added or removed relinks, as a changed object does
       var md5 = Md5.encode(inObjs.join(";") + "|" + mFlags.concat(inTarget.mFlags).join(" ") + "|" +
             libs.join(";") + "|" + inTarget.mLibPaths.join(";"));
-      // The record of the last link: this, then a line for each input that
-      //  had the output's time (SameSecond)
+      // The record of the last link: this, what getStamps gave, then a line
+      //  for each input that had the output's time (SameSecond)
       var record = FileSystem.exists(hashFile) ? sys.io.File.getContent(hashFile).split("\n") : null;
       if (record==null || record[0]!=md5)
          isOutOfDateLibs = true;
@@ -228,8 +259,11 @@ class Linker
 
       }
 
+      var stamps = inTarget.mInCache ? null : getStamps(inObjs.concat(libFiles).concat(inTarget.mDepends));
+
       if (isOutOfDateLibs || isOutOfDate(out_name,inObjs,tied) || isOutOfDate(out_name,inTarget.mDepends,tied) ||
-            isOutOfDate(out_name,extraDeps,tied) || (tied!=null && !SameSecond.holds(record, tied)) )
+            isOutOfDate(out_name,extraDeps,tied) || (tied!=null && !SameSecond.holds(record, tied)) ||
+            (stamps!=null && record[1]!=stamps) )
       {
          var args = new Array<String>();
          var out = mOutFlag;
@@ -334,6 +368,12 @@ class Linker
 
          args = args.concat(libs);
 
+         // Until this link is done there is no record of one, so a build that
+         //  is stopped in it links again, where the part it wrote was newer
+         //  than the objects and was kept
+         if (FileSystem.exists(hashFile))
+            try { FileSystem.deleteFile(hashFile); } catch(e:Dynamic) { }
+
          var lib_name = mLibDir!="" ? mLibDir+"/"+file_name : made;
          var result = ProcessManager.runCommand("", mExe, args, true, true, false,
              "\x1b[1mLink: \x1b[0m" + (mLibDir!="" ? lib_name : out_name));
@@ -367,7 +407,7 @@ class Linker
 
          var lines = [md5];
          if (!inTarget.mInCache)
-            lines = lines.concat(SameSecond.record(out_name,
+            lines = lines.concat([stamps]).concat(SameSecond.record(out_name,
                inObjs.concat(libFiles).concat(inTarget.mDepends).concat(extraDeps)));
          sys.io.File.saveContent(hashFile,lines.join("\n"));
          mLastHashFile = hashFile;

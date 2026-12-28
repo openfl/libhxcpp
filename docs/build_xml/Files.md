@@ -24,6 +24,8 @@ The files node defines a group of files that all share the same attributes, incl
     + name = If the named file changes then then all the files in the group need recompiling.
     + files = If any of the files in the named group changes then then all the files in the group need recompiling.
 
+  Without the compile cache, a file is compiled again when a header it includes changes, whether a depend names it or not: the compiler says which it reads (GCC, Clang, Emscripten and Visual Studio 2019 16.7 or later). A header named here is then left to the files that include it. Any other file named here, as a data file the sources are made from, still has the whole group compiled again. With the compile cache, and with other compilers, the build knows only the headers that depends name.
+
 - *options* - Name of file containing compiler flags.  When the cache is not used, Options.txt helps detect when the options have changed, and therefore whether files need recompiling.
   ```xml
   <options name="Options.txt" />
