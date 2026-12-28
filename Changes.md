@@ -2,6 +2,8 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a switch on a Dynamic in a cppia script taking the case of a number for a value that is no number: case 1 took "1" and true, case 0 took false, a case of a String took false, as "" and any text that does not begin with a number read as 0, and case 2.5 took "2.5", interpreted and under the JIT. The cases were compared with Dynamic's own ==, which reads both sides as numbers when either is one. They are compared now as compiled code compares them, and as the == of a script does: a case that is a String with the value as text, any other by kind and value
+
 libhxcpp 6.2.1
 ------------------------------------------------------------
 

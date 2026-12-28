@@ -1,0 +1,21 @@
+compiled
+numbers: one - one - - zero - - - - - - - - - -
+floats: one - one - - - - - - - half - - - - -
+bools: yes yes yes yes no no no no no no yes no no yes no yes
+texts: one one one yes - - empty - list - - leaf - - yes -
+mixed: number text number yes - - - null - text - - - number - -
+enums: - - - - - - - - - - - leaf node - - -
+interpreted
+numbers: one - one - - zero - - - - - - - - - -
+floats: one - one - - - - - - - half - - - - -
+bools: yes yes yes yes no no no no no no yes no no yes no yes
+texts: one one one yes - - empty - list - - leaf - - yes -
+mixed: number text number yes - - - null - text - - - number - -
+enums: - - - - - - - - - - - leaf node - - -
+jit
+numbers: one - one - - zero - - - - - - - - - -
+floats: one - one - - - - - - - half - - - - -
+bools: yes yes yes yes no no no no no no yes no no yes no yes
+texts: one one one yes - - empty - list - - leaf - - yes -
+mixed: number text number yes - - - null - text - - - number - -
+enums: - - - - - - - - - - - leaf node - - -
