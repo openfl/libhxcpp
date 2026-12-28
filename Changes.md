@@ -2,6 +2,8 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a cppia script reading an array out of another array, a Dynamic or a type parameter as an array of another kind than it is: with an Array<Array<Int>> cast to Array<Array<Dynamic>>, a loop over the rows and what they hold found nothing, and with an Array<Array<Dynamic>> cast to Array<Array<Int>> the numbers were wrong. Haxe writes no cast there, and generated C++ converts the array as it stores it in a variable of the other type. A script does so too now, where it stores such an array, gives it to a function, returns it or uses it: an Array<Dynamic> is a view of the same elements, and any other kind holds them converted. Where the kind is known nothing is checked.
+
 libhxcpp 6.2.1
 ------------------------------------------------------------
 

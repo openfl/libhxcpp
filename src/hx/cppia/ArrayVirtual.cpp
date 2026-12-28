@@ -215,7 +215,7 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
    bool unsafe;
 
    ArrayBuiltinAny(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, bool inUnsafe=false)
-      : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions)
+      : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions,arrAny)
    {
       unsafe = inUnsafe;
    }
