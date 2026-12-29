@@ -321,6 +321,18 @@ struct CppiaBoolExpr : public CppiaIntExpr
    {
       JumpId notCondition = genCompare(compiler, true, 0);
 
+      if (destType==etString || destType==etFloat)
+      {
+         // "true" or "false", or 1 or 0 as a Float, from an Int
+         compiler->move(sJitReturnReg.as(jtInt), (int)1);
+         JumpId done = compiler->jump();
+         compiler->comeFrom(notCondition);
+         compiler->move(sJitReturnReg.as(jtInt), (int)0);
+         compiler->comeFrom(done);
+         compiler->convertReturnReg(etInt, inDest, destType, true);
+         return;
+      }
+
       if (destType==etObject)
          compiler->move(inDest, (void *)Dynamic(true).mPtr);
       else
@@ -5200,6 +5212,8 @@ struct MemReferenceSetter : public CppiaExpr
       return (ExprType) ExprTypeOf<T>::value;
    }
 
+   // The value of b = true is a Bool, though it is held as an Int
+   bool isBoolInt() HXCPP_OVERRIDE { return ExprTypeIsBool<T>::value; }
    const char *getName() HXCPP_OVERRIDE { return "MemReferenceSetter"; }
 
    void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE
@@ -5310,7 +5324,7 @@ struct MemReferenceSetter : public CppiaExpr
                genWriteBarrier(compiler, sJitTemp2, (tmpVal + ((targetType==jtString ? StringOffset::Ptr : 0))).as(jtPointer) );
             #endif
 
-            compiler->convert( tmpVal, getType(), inDest, destType );
+            compiler->convert( tmpVal, getType(), inDest, destType, isBoolInt() );
             }
             break;
 
@@ -5327,7 +5341,7 @@ struct MemReferenceSetter : public CppiaExpr
                //  it after finding the value, so only where finding the value
                //  does not write the local: the interpreter reads it before
                genSetter(compiler, target, getType(), op, value);
-               compiler->convert( target, getType(),inDest, destType );
+               compiler->convert( target, getType(),inDest, destType, isBoolInt() );
             }
             else if (op==aoSet)
             {
@@ -5342,7 +5356,7 @@ struct MemReferenceSetter : public CppiaExpr
                      genWriteBarrier(compiler, sJitThis, targetType==jtString ? (target+StringOffset::Ptr).as(jtPointer) : target );
                   #endif
 
-                  compiler->convert( tmp,getType(),inDest, destType );
+                  compiler->convert( tmp,getType(),inDest, destType, isBoolInt() );
                }
                else
                {
@@ -5353,7 +5367,7 @@ struct MemReferenceSetter : public CppiaExpr
                      genWriteBarrier(compiler, sJitThis, targetType==jtString ? (target+StringOffset::Ptr).as(jtPointer) : target );
                   #endif
 
-                  compiler->convert( target,getType(),inDest, destType );
+                  compiler->convert( target,getType(),inDest, destType, isBoolInt() );
                }
             }
             else
@@ -5371,7 +5385,7 @@ struct MemReferenceSetter : public CppiaExpr
                   genWriteBarrier(compiler, sJitThis, targetType==jtString ? (target+StringOffset::Ptr).as(jtPointer) : target );
                #endif
 
-               compiler->convert( tmp, getType(),inDest, destType );
+               compiler->convert( tmp, getType(),inDest, destType, isBoolInt() );
             }
             break;
             }
@@ -5394,7 +5408,7 @@ struct MemReferenceSetter : public CppiaExpr
             compiler->move( sJitTemp2,  JitVal( (void *)pointer ) );
             compiler->move( sJitTemp2.star(targetType), tmpVal );
 
-            compiler->convert( tmpVal, getType(), inDest, destType );
+            compiler->convert( tmpVal, getType(), inDest, destType, isBoolInt() );
 
             }
             break;

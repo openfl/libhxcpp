@@ -6,6 +6,7 @@ libhxcpp 6.2.2 (unreleased)
 * Fixed the cppia JIT adding 1 or 0 for a Bool that += adds to a field of a Dynamic: with o.text = "s", o.text += b gave s1 where the interpreter and compiled code give strue
 * Fixed a cppia script assigning to an item of an Array<Dynamic> with an operator, as a[i] *= 2, where the item is null or past the end: the JIT threw "Null Object Reference", where the interpreter took the null, and &=, |=, ^=, <<= and >>= read through the null in both. A null counts as 0 there now, as in compiled code
 * Fixed the cppia JIT failing to compile a script with a throw where a value is wanted, as in switch (throw e) or an enum constructor's argument: the whole script then did not run, with "Bad move target" or a crash. Haxe also writes one for a field of a null it can see, as (null : Dynamic).a
+* Fixed the cppia JIT giving 1 or 0 for the value of an assignment of a Bool where a Dynamic takes it, as in d = shown = true, where a Dynamic d held 1, Std.isOfType(d, Bool) was false and its text was 1. An assignment of an Int, a Float or a String was right, and so was the interpreter. A Bool that Haxe knows as one, taken for a String through a Dynamic, as in var s:String = (a > b : Dynamic), gave 1 or 0 interpreted, true or false under the JIT, and null there for a compare. It gives true or false in both now, as a Bool in a Dynamic does. Compiled code still gives 1 or 0 for it
 
 libhxcpp 6.2.1
 ------------------------------------------------------------
