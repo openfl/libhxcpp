@@ -3,6 +3,7 @@ libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
 * Fixed the cppia JIT giving a wrong value where a script takes an enum value it holds in a Dynamic for a String, Float, Int or Bool: 2.5 * (Red : Dynamic) gave a wrong number, var s:String = (Red : Dynamic) gave no text or ended the program, and so did a function whose return value is added to a String, as in log += f(1) where f returns such an enum value. The JIT wrote the value only where an object was wanted. It gives the enum's text now, or 0 for a number, as the interpreter and compiled code do
+* Fixed the cppia JIT adding 1 or 0 for a Bool that += adds to a field of a Dynamic: with o.text = "s", o.text += b gave s1 where the interpreter and compiled code give strue
 
 libhxcpp 6.2.1
 ------------------------------------------------------------

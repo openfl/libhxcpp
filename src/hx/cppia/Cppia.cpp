@@ -3522,6 +3522,14 @@ struct FieldByName : public CppiaDynamicExpr
                   compiler->checkException();
                   break;
                case etInt:
+                  // A Bool adds its word to a String, not 1 or 0
+                  if (value->isBoolInt())
+                  {
+                     value->genCode(compiler,sJitArg1.as(jtPointer), etObject);
+                     compiler->callNative( (void *)addVariantObject, gotVal, sJitArg1.as(jtPointer) );
+                     compiler->checkException();
+                     break;
+                  }
                   value->genCode(compiler,sJitArg1.as(jtInt), etInt);
                   compiler->callNative( (void *)addVariantInt, gotVal, sJitArg1.as(jtPointer) );
                   compiler->checkException();
