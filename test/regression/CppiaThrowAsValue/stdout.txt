@@ -1,0 +1,24 @@
+switch threw a
+switch on a field of null threw Null access
+enum argument threw b
+enum argument, a field of null threw Null access
+argument threw c
+list item threw d
+object field threw e
+operand threw f
+text threw g
+chosen 5
+not chosen threw i
+last of a block threw j
+switch threw a
+switch on a field of null threw Null access
+enum argument threw b
+enum argument, a field of null threw Null access
+argument threw c
+list item threw d
+object field threw e
+operand threw f
+text threw g
+chosen 5
+not chosen threw i
+last of a block threw j

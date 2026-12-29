@@ -8741,6 +8741,10 @@ struct ThrowExpr : public CppiaVoidExpr
       value = createCppiaExpr(stream);
    }
    const char *getName() HXCPP_OVERRIDE { return "ThrowExpr"; }
+   // It gives no value, but it can stand where one is wanted, as a call's argument
+   //  or what a switch looks at. The code around it needs a type to make a place
+   //  for that value, which is never reached
+   ExprType getType() HXCPP_OVERRIDE { return etObject; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       value = value->link(inModule);

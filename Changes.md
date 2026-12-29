@@ -5,6 +5,7 @@ libhxcpp 6.2.2 (unreleased)
 * Fixed the cppia JIT giving a wrong value where a script takes an enum value it holds in a Dynamic for a String, Float, Int or Bool: 2.5 * (Red : Dynamic) gave a wrong number, var s:String = (Red : Dynamic) gave no text or ended the program, and so did a function whose return value is added to a String, as in log += f(1) where f returns such an enum value. The JIT wrote the value only where an object was wanted. It gives the enum's text now, or 0 for a number, as the interpreter and compiled code do
 * Fixed the cppia JIT adding 1 or 0 for a Bool that += adds to a field of a Dynamic: with o.text = "s", o.text += b gave s1 where the interpreter and compiled code give strue
 * Fixed a cppia script assigning to an item of an Array<Dynamic> with an operator, as a[i] *= 2, where the item is null or past the end: the JIT threw "Null Object Reference", where the interpreter took the null, and &=, |=, ^=, <<= and >>= read through the null in both. A null counts as 0 there now, as in compiled code
+* Fixed the cppia JIT failing to compile a script with a throw where a value is wanted, as in switch (throw e) or an enum constructor's argument: the whole script then did not run, with "Bad move target" or a crash. Haxe also writes one for a field of a null it can see, as (null : Dynamic).a
 
 libhxcpp 6.2.1
 ------------------------------------------------------------
