@@ -1,0 +1,32 @@
+locals 0 0 0 0
+product 0 0
+list [0.5,0,0]
+fields 0 0
+arguments 1 1
+bool no no no
+chosen 1
+appended <Mix(2,m)
+locals Red Mix(2,m)
+equal false true
+list [x,Red,Mix(2,m)]
+fields Mix(2,m) Red
+arguments Red> Mix(2,m)>
+caught Red
+returned Mix(1,m)
+done
+locals 0 0 0 0
+product 0 0
+list [0.5,0,0]
+fields 0 0
+arguments 1 1
+bool no no no
+chosen 1
+appended <Mix(2,m)
+locals Red Mix(2,m)
+equal false true
+list [x,Red,Mix(2,m)]
+fields Mix(2,m) Red
+arguments Red> Mix(2,m)>
+caught Red
+returned Mix(1,m)
+done
