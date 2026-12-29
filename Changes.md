@@ -2,6 +2,8 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
+* Fixed two enum values being compared by other rules than the values that they hold: Held(0) and Held(null) for a Held(v:Dynamic) read through a null and ended the program, and Held(0) was equal to Held("true") and Held([1]). An argument is the same where == holds for the two, in ==, Type.enumEq, indexOf and all that compares enum values
+
 libhxcpp 6.2.1
 ------------------------------------------------------------
 
