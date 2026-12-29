@@ -8051,9 +8051,13 @@ struct SwitchExpr : public CppiaExpr
       return isCase(o0,o1,false);
    }
 
+   // Calls the value's own toString, which may throw
    static int SLJIT_FUNC sameText(hx::Object *o0, hx::Object *o1)
    {
+      TRY_NATIVE
       return isCase(o0,o1,true);
+      CATCH_NATIVE
+      return 0;
    }
 
    void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
@@ -8103,6 +8107,8 @@ struct SwitchExpr : public CppiaExpr
                c.conditions[j]->genCode(compiler, sJitTemp1, switchType);
                bool text = c.conditions[j]->getType()==etString;
                compiler->callNative( text ? (void *)sameText : (void *)sameObject, test, sJitArg1.as(jtPointer) );
+               if (text)
+                  compiler->checkException();
 
                if (last)
                   nextCase = compiler->compare(cmpI_EQUAL, sJitReturnReg.as(jtInt), (int) 0);
@@ -8249,7 +8255,15 @@ struct TryExpr : public CppiaVoidExpr
             compiler->move(exception, (void *)0);
             compiler->comeFrom(notNull);
             ExprType type = c.var.expressionType;
-            compiler->convert(exception, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
+            JitVal thrown = exception;
+            if (type==etString)
+            {
+               // This checks for an exception from toString, so the caught one goes first
+               compiler->move(sJitArg0.as(jtPointer), exception);
+               compiler->move(exception, (void *)0);
+               thrown = sJitArg0.as(jtPointer);
+            }
+            compiler->convert(thrown, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
             compiler->move(exception, (void *)0);
 
             c.body->genCode(compiler, inDest, destType);

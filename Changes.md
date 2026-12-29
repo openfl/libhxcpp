@@ -2,7 +2,7 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
-* Fixed a switch on a Dynamic in a cppia script taking the case of a number for a value that is no number: case 1 took "1" and true, case 0 took false, a case of a String took false, as "" and any text that does not begin with a number read as 0, and case 2.5 took "2.5", interpreted and under the JIT. The cases were compared with Dynamic's own ==, which reads both sides as numbers when either is one. They are compared now as compiled code compares them, and as the == of a script does: a case that is a String with the value as text, any other by kind and value
+* Fixed a switch on a Dynamic in a cppia script taking the case of a number for a value that is no number: case 1 took "1" and true, case 0 took false, a case of a String took false, as "" and any text that does not begin with a number read as 0, and case 2.5 took "2.5", interpreted and under the JIT. The cases were compared with Dynamic's own ==, which reads both sides as numbers when either is one. They are compared now as compiled code compares them, and as the == of a script does: a case that is a String with the value as text, any other by kind and value. An Int64 in a Dynamic takes the case of the number it holds, as it did and as == has it, where compiled code takes none. Under the JIT, a toString of the value's own that threw, called for a case that is a String or wherever a Dynamic becomes a String, unwound through jitted code, which has no way to be unwound: it is caught and thrown again where the script can catch it
 
 libhxcpp 6.2.1
 ------------------------------------------------------------

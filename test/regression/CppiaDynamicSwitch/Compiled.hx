@@ -16,5 +16,21 @@ class Compiled {
 		say("mixed", (v:Dynamic) -> switch (v) { case 1 | 2: "number"; case "1" | "a": "text"; case true: "yes"; case null: "null"; case _: "-"; });
 		var leaf:Dynamic = Leaf, node:Dynamic = Node(Leaf, 1);
 		say("enums", (v:Dynamic) -> v == leaf ? "leaf" : v == node ? "node" : "-");
+		say("throwing", (v:Dynamic) -> {
+			var bad:Dynamic = new Bad(v), s = "";
+			// The value's own toString is called for a case that is a text, and may throw
+			try { switch (bad) { case "1": s = "one"; case _: s = "other"; } } catch (e:Dynamic) s = "caught" + e;
+			try s += "" + bad catch (e:Dynamic) s += "caught" + e;
+			try s += named(bad) catch (e:Dynamic) s += "out" + e;
+			s;
+		});
 	}
+
+	static function named(d:Dynamic):String return switch (d) { case "a" | "true": "named"; case _: "unnamed"; }
+}
+
+class Bad {
+	final v:Dynamic;
+	public function new(v:Dynamic) this.v = v;
+	public function toString():String { if (v == null || v == 2.5) throw "!"; return "" + v; }
 }
