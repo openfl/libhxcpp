@@ -229,4 +229,26 @@ class TestWeakHash extends Test
       Assert.notNull(value.get());
    }
 
+   // A null key is no object that could die, and its value lives as long as the map
+   public function testNullKey()
+   {
+      var map = new WeakMap<WeakObjectData,WeakValueData>();
+      var key = new WeakObjectData(7);
+      map.set(key,new WeakValueData(key));
+      map.set(null,new WeakValueData(null));
+
+      cpp.vm.Gc.run(false);
+      cpp.vm.Gc.run(true);
+      cpp.vm.Gc.run(true);
+
+      Assert.isTrue(map.exists(null));
+      Assert.notNull(map.get(null));
+      Assert.notNull(map.get(key));
+      Assert.isTrue(map.remove(null));
+      Assert.isFalse(map.exists(null));
+
+      cpp.vm.Gc.run(true);
+      Assert.notNull(map.get(key));
+   }
+
 }

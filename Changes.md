@@ -2,6 +2,8 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a haxe.ds.WeakMap with a value under a null key ending the program at the next collection: map.set(null, value) stored it, and get and exists found it, but the collector asked whether the key was still alive at address 0. A null key is no object that can die, so its value stays until it is removed or the map goes, as in an ObjectMap
+
 libhxcpp 6.2.1
 ------------------------------------------------------------
 
