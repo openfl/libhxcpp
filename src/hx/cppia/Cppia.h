@@ -555,6 +555,7 @@ struct TypeData : public CppiaOwned<TypeData>
    TypeData(String inData);
 
    bool isClassOf(Dynamic inInstance);
+   bool canCast(hx::Object *inObject);
    void mark(hx::MarkContext *__inCtx);
    void visit(hx::VisitContext *__inCtx);
    void link(CppiaModule &inData);

@@ -2,6 +2,8 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a cppia script's safe cast of null to a class, an enum or an array throwing "Invalid Cast", interpreted and under the JIT: cast(null, Sprite) gives null, as in compiled code. A null still fits no interface there, also as in compiled code
+
 libhxcpp 6.2.1
 ------------------------------------------------------------
 
