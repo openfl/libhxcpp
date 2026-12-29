@@ -5135,28 +5135,25 @@ void genWriteBarrier(CppiaCompiler *compiler, JitReg objVal, JitVal valuePtr)
 
 // What a setter or crement changes: the value in place for a field, a static
 //  or a stack slot that is always aligned, as an Int is, or a copy of a wider
-//  stack slot, which can be unaligned, written back only if the operation
-//  changed it, as an in-place write would
+//  stack slot, which can be unaligned, written back once the operation is done.
+//  One that an exception, a break, a continue or a return cuts short writes
+//  nothing: what its value did to the same slot stays, as in x = { x = 5; break; }
 template<typename T, int REFMODE>
 struct MemSlot
 {
    enum { COPY = REFMODE==locStack && alignof(T)>4 };
    T *ptr;
    T copy;
-   unsigned char before[sizeof(T)];
 
    MemSlot(T *inPtr) : ptr(inPtr)
    {
       if (COPY)
-      {
          memcpy((void *)&copy, ptr, sizeof(T));
-         memcpy(before, ptr, sizeof(T));
-      }
    }
    T &get() { return COPY ? copy : *ptr; }
-   void store()
+   void store(CppiaCtx *ctx)
    {
-      if (COPY && memcmp(before, (const void *)&copy, sizeof(T)))
+      if (COPY && !ctx->breakContReturn && !ctx->exception)
          memcpy((void *)ptr, (const void *)&copy, sizeof(T));
    }
 };
@@ -5200,7 +5197,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_VCHECK;
       Assign::run(slot.get(), ctx, value);
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
    }
    int runInt(CppiaCtx *ctx) HXCPP_OVERRIDE
@@ -5209,7 +5206,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       int val = ValToInt( Assign::run(slot.get(),ctx, value ) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return val;
    }
@@ -5219,7 +5216,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Float val = ValToFloat( Assign::run(slot.get(),ctx, value) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return val;
    }
@@ -5229,7 +5226,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       String val = ValToString( Assign::run(slot.get(),ctx, value) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return val;
    }
@@ -5239,7 +5236,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Dynamic result( Assign::run(slot.get(),ctx,value) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result.mPtr;
    }
@@ -5577,7 +5574,7 @@ struct MemReferenceCrement : public CppiaExpr
       T *t = MEMGETPTR;
       MemSlot<T,REFMODE> slot(t);
       CREMENT::run(slot.get());
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
    }
    int runInt(CppiaCtx *ctx) HXCPP_OVERRIDE {
@@ -5585,7 +5582,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       int result = ValToInt( CREMENT::run(slot.get()) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result;
    }
@@ -5594,7 +5591,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Float result = ValToFloat( CREMENT::run(slot.get()));
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result;
    }
@@ -5603,7 +5600,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       String result = ValToString( CREMENT::run(slot.get()) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result;
    }
@@ -5613,7 +5610,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Dynamic result( CREMENT::run(slot.get()) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result.mPtr;
    }

@@ -2,6 +2,8 @@
 libhxcpp 6.2.2 (unreleased)
 ------------------------------------------------------------
 
+* Fixed a cppia script losing what it assigns to a Float local, interpreted, where the value comes to what the local held before and has assigned something else to it on the way: after var x = 1.0; x = (x += 1) - 1 the local held 2, and seed = (seed = seed * 31) % 10 could keep the product. The assignment was left out when it did not change the value from before. This came with 6.0.0, and the JIT was right
+
 libhxcpp 6.2.1
 ------------------------------------------------------------
 
