@@ -321,6 +321,18 @@ struct CppiaBoolExpr : public CppiaIntExpr
    {
       JumpId notCondition = genCompare(compiler, true, 0);
 
+      if (destType==etString || destType==etFloat)
+      {
+         // "true" or "false", or 1 or 0 as a Float, from an Int
+         compiler->move(sJitReturnReg.as(jtInt), (int)1);
+         JumpId done = compiler->jump();
+         compiler->comeFrom(notCondition);
+         compiler->move(sJitReturnReg.as(jtInt), (int)0);
+         compiler->comeFrom(done);
+         compiler->convertReturnReg(etInt, inDest, destType, true);
+         return;
+      }
+
       if (destType==etObject)
          compiler->move(inDest, (void *)Dynamic(true).mPtr);
       else
@@ -343,7 +355,6 @@ struct CppiaBoolExpr : public CppiaIntExpr
 
 
 
-CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr);
 
 static void ReadExpressions(Expressions &outExpressions, CppiaStream &stream,int inN=-1)
 {
@@ -380,6 +391,13 @@ bool TypeData::isClassOf(Dynamic inInstance)
       return __instanceof(inInstance,haxeClass) || isDynamic;
 
    return false;
+}
+
+
+// Whether a safe cast lets the object through. A null fits all but an interface, as in compiled code
+bool TypeData::canCast(hx::Object *inObject)
+{
+   return inObject ? isClassOf(inObject) : !isInterface;
 }
 
 
@@ -1318,6 +1336,8 @@ struct SetExpr : public CppiaExpr
          local->writes++;
       lvalue = lvalue->link(inModule);
       value = value->link(inModule);
+      if (op==aoSet)
+         value = toArrayOf(value, lvalue->getArrayType());
       CppiaExpr *result = lvalue->makeSetter(op,value);
       if (!result)
       {
@@ -1374,6 +1394,11 @@ struct CastExpr : public CppiaDynamicExpr
              op==castFloat ? etFloat :
              op==castString ? etString :
              etObject;
+   }
+
+   ArrayType getArrayType() HXCPP_OVERRIDE
+   {
+      return op==castDataArray || op==castDynArray ? arrayType : arrNotArray;
    }
 
    bool isBoolInt() HXCPP_OVERRIDE { return op == castBool; }
@@ -1452,7 +1477,7 @@ struct CastExpr : public CppiaDynamicExpr
       hx::Object *obj = value->runObject(ctx);
       if (op==castInstance)
       {
-         if ( !obj || !typeData->isClassOf(obj) )
+         if (!typeData->canCast(obj))
             hx::BadCast();
          return obj;
       }
@@ -1547,7 +1572,7 @@ struct CastExpr : public CppiaDynamicExpr
 
    static hx::Object * SLJIT_FUNC safeCast(hx::Object *obj, TypeData *typeData )
    {
-      if (!obj || !typeData->isClassOf(obj) )
+      if (!typeData->canCast(obj))
       {
          CppiaCtx::getCurrent()->exception = HX_INVALID_CAST.mPtr;
          __hx_stack_set_last_exception();
@@ -1852,6 +1877,7 @@ struct NewExpr : public CppiaDynamicExpr
    }
 
    const char *getName() HXCPP_OVERRIDE { return "NewExpr"; }
+   ArrayType getArrayType() HXCPP_OVERRIDE { return type->arrayType; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       type = inModule.types[classId];
@@ -3139,7 +3165,7 @@ static void SLJIT_FUNC getFieldVariant( hx::Object *instance, String *name, cpp:
 static void SLJIT_FUNC addVariantObject( cpp::Variant *ioVar, hx::Object *inValue )
 {
    TRY_NATIVE
-   JitStore(ioVar, JitLoad(ioVar) + Dynamic(inValue));
+   JitStore(ioVar, Dynamic(JitLoad(ioVar)) + Dynamic(inValue));
    CATCH_NATIVE
 }
 
@@ -3147,7 +3173,9 @@ static void SLJIT_FUNC addVariantObject( cpp::Variant *ioVar, hx::Object *inValu
 static void SLJIT_FUNC addVariantInt( cpp::Variant *ioVar, int inValue )
 {
    TRY_NATIVE
-   JitStore(ioVar, JitLoad(ioVar) + inValue);
+   // A null counts as 0: it can be held as a null String, which would add its text
+   cpp::Variant before = JitLoad(ioVar);
+   JitStore(ioVar, before.isNull() ? cpp::Variant(inValue) : before + inValue);
    CATCH_NATIVE
 }
 
@@ -3163,7 +3191,9 @@ static void SLJIT_FUNC addVariantString( cpp::Variant *ioVar, String *inValue )
 static void SLJIT_FUNC addVariantFloat( cpp::Variant *ioVar, double *inValue )
 {
    TRY_NATIVE
-   JitStore(ioVar, JitLoad(ioVar) + JitLoad(inValue));
+   cpp::Variant before = JitLoad(ioVar);
+   double added = JitLoad(inValue);
+   JitStore(ioVar, before.isNull() ? cpp::Variant(added) : before + added);
    CATCH_NATIVE
 }
 
@@ -3368,7 +3398,7 @@ struct FieldByName : public CppiaDynamicExpr
 
       switch(assign)
       {
-         case aoAdd: val1 = val0 + Dynamic(value->runObject(ctx)); break;
+         case aoAdd: val1 = addDynamics(val0, value->runObject(ctx), isKnownNumber(value)); break;
          case aoMult: val1 = val0 * value->runFloat(ctx); break;
          case aoDiv: val1 = val0 / value->runFloat(ctx); break;
          case aoSub: val1 = val0 - value->runFloat(ctx); break;
@@ -3522,6 +3552,14 @@ struct FieldByName : public CppiaDynamicExpr
                   compiler->checkException();
                   break;
                case etInt:
+                  // A Bool adds its word to a String, not 1 or 0
+                  if (value->isBoolInt())
+                  {
+                     value->genCode(compiler,sJitArg1.as(jtPointer), etObject);
+                     compiler->callNative( (void *)addVariantObject, gotVal, sJitArg1.as(jtPointer) );
+                     compiler->checkException();
+                     break;
+                  }
                   value->genCode(compiler,sJitArg1.as(jtInt), etInt);
                   compiler->callNative( (void *)addVariantInt, gotVal, sJitArg1.as(jtPointer) );
                   compiler->checkException();
@@ -3589,6 +3627,9 @@ struct FieldByName : public CppiaDynamicExpr
    #endif
 };
 
+
+// A host's static that holds an object. Defined after HostObjectReference
+CppiaExpr *createHostStaticAccess(CppiaExpr *inSrc, hx::Class inClass, String inName, hx::Object **inPtr);
 
 struct GetFieldByName : public CppiaDynamicExpr
 {
@@ -3689,7 +3730,8 @@ struct GetFieldByName : public CppiaDynamicExpr
 
          if (direct)
          {
-             CppiaExpr* replace = createStaticAccess(this, info->type, info->address);
+             CppiaExpr* replace = info->type==fsObject ? createHostStaticAccess(this, staticClass, name, (hx::Object **)info->address) :
+                                                         createStaticAccess(this, info->type, info->address);
              replace->link(inModule);
              delete this;
              return replace;
@@ -4677,6 +4719,8 @@ struct MemReference : public CppiaExpr
    int  offset;
    T *pointer;
    CppiaExpr *object;
+   // For a script's own variable that is an array, where only arrays of its type go
+   ArrayType arrayType;
 
 
    // A stack slot wider than 4 bytes can be unaligned (see
@@ -4706,6 +4750,7 @@ struct MemReference : public CppiaExpr
       object = inExpr;
       offset = inOffset;
       pointer = 0;
+      arrayType = arrNotArray;
    }
    MemReference(CppiaExpr *inSrc, T *inPointer)
       : CppiaExpr(inSrc)
@@ -4713,7 +4758,9 @@ struct MemReference : public CppiaExpr
       object = 0;
       offset = 0;
       pointer = inPointer;
+      arrayType = arrNotArray;
    }
+   ArrayType getArrayType() HXCPP_OVERRIDE { return arrayType; }
    bool isBoolInt() HXCPP_OVERRIDE
    {
       return ExprTypeIsBool<T>::value;
@@ -4841,7 +4888,7 @@ CppiaExpr *createStaticAccess(CppiaExpr *inSrc,ExprType inType, void *inPtr)
 }
 */
 
-CppiaExpr *createStaticAccess(CppiaExpr *inSrc,FieldStorage inType, void *inPtr)
+CppiaExpr *createStaticAccess(CppiaExpr *inSrc,FieldStorage inType, void *inPtr, ArrayType inArrayType)
 {
    switch(inType)
    {
@@ -4851,7 +4898,12 @@ CppiaExpr *createStaticAccess(CppiaExpr *inSrc,FieldStorage inType, void *inPtr)
       case fsByte : return new MemReference<unsigned char,locAbsolute>(inSrc, (unsigned char *)inPtr );
       case fsFloat : return new MemReference<Float,locAbsolute>(inSrc, (Float *)inPtr );
       case fsString : return new MemReference<String,locAbsolute>(inSrc, (String *)inPtr );
-      case fsObject : return new MemReference<hx::Object *,locAbsolute>(inSrc, (hx::Object **)inPtr );
+      case fsObject :
+         {
+            MemReference<hx::Object *,locAbsolute> *result = new MemReference<hx::Object *,locAbsolute>(inSrc, (hx::Object **)inPtr );
+            result->arrayType = inArrayType;
+            return result;
+         }
       default:
          return 0;
    }
@@ -4875,10 +4927,11 @@ static hx::Object * SLJIT_FUNC dynamicCatString(hx::Object *inLeft, String *inRi
 }
 
 
+template<bool KNOWN_NUMBER>
 static hx::Object * SLJIT_FUNC dynamicCatDynamic(hx::Object *inLeft, hx::Object *inRight)
 {
    TRY_NATIVE
-   return ( Dynamic(inLeft) + Dynamic(inRight) ).mPtr;
+   return addDynamics(Dynamic(inLeft), Dynamic(inRight), KNOWN_NUMBER).mPtr;
    CATCH_NATIVE
    return 0;
 }
@@ -5008,7 +5061,8 @@ void genSetter(CppiaCompiler *compiler, const JitVal &ioValue, ExprType exprType
             else
             {
                inExpr->genCode(compiler, sJitArg1, etObject);
-               compiler->callNative((void *)dynamicCatDynamic, ioValue, sJitArg1.as(jtPointer) );
+               void *func = isKnownNumber(inExpr) ? (void *)dynamicCatDynamic<true> : (void *)dynamicCatDynamic<false>;
+               compiler->callNative(func, ioValue, sJitArg1.as(jtPointer) );
                compiler->checkException();
             }
             compiler->move(ioValue, sJitReturnReg.as(jtPointer) );
@@ -5135,28 +5189,25 @@ void genWriteBarrier(CppiaCompiler *compiler, JitReg objVal, JitVal valuePtr)
 
 // What a setter or crement changes: the value in place for a field, a static
 //  or a stack slot that is always aligned, as an Int is, or a copy of a wider
-//  stack slot, which can be unaligned, written back only if the operation
-//  changed it, as an in-place write would
+//  stack slot, which can be unaligned, written back once the operation is done.
+//  One that an exception, a break, a continue or a return cuts short writes
+//  nothing: what its value did to the same slot stays, as in x = { x = 5; break; }
 template<typename T, int REFMODE>
 struct MemSlot
 {
    enum { COPY = REFMODE==locStack && alignof(T)>4 };
    T *ptr;
    T copy;
-   unsigned char before[sizeof(T)];
 
    MemSlot(T *inPtr) : ptr(inPtr)
    {
       if (COPY)
-      {
          memcpy((void *)&copy, ptr, sizeof(T));
-         memcpy(before, ptr, sizeof(T));
-      }
    }
    T &get() { return COPY ? copy : *ptr; }
-   void store()
+   void store(CppiaCtx *ctx)
    {
-      if (COPY && memcmp(before, (const void *)&copy, sizeof(T)))
+      if (COPY && !ctx->breakContReturn && !ctx->exception)
          memcpy((void *)ptr, (const void *)&copy, sizeof(T));
    }
 };
@@ -5192,6 +5243,8 @@ struct MemReferenceSetter : public CppiaExpr
       return (ExprType) ExprTypeOf<T>::value;
    }
 
+   // The value of b = true is a Bool, though it is held as an Int
+   bool isBoolInt() HXCPP_OVERRIDE { return ExprTypeIsBool<T>::value; }
    const char *getName() HXCPP_OVERRIDE { return "MemReferenceSetter"; }
 
    void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE
@@ -5200,7 +5253,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_VCHECK;
       Assign::run(slot.get(), ctx, value);
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
    }
    int runInt(CppiaCtx *ctx) HXCPP_OVERRIDE
@@ -5209,7 +5262,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       int val = ValToInt( Assign::run(slot.get(),ctx, value ) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return val;
    }
@@ -5219,7 +5272,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Float val = ValToFloat( Assign::run(slot.get(),ctx, value) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return val;
    }
@@ -5229,7 +5282,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       String val = ValToString( Assign::run(slot.get(),ctx, value) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return val;
    }
@@ -5239,7 +5292,7 @@ struct MemReferenceSetter : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Dynamic result( Assign::run(slot.get(),ctx,value) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result.mPtr;
    }
@@ -5302,7 +5355,7 @@ struct MemReferenceSetter : public CppiaExpr
                genWriteBarrier(compiler, sJitTemp2, (tmpVal + ((targetType==jtString ? StringOffset::Ptr : 0))).as(jtPointer) );
             #endif
 
-            compiler->convert( tmpVal, getType(), inDest, destType );
+            compiler->convert( tmpVal, getType(), inDest, destType, isBoolInt() );
             }
             break;
 
@@ -5319,7 +5372,7 @@ struct MemReferenceSetter : public CppiaExpr
                //  it after finding the value, so only where finding the value
                //  does not write the local: the interpreter reads it before
                genSetter(compiler, target, getType(), op, value);
-               compiler->convert( target, getType(),inDest, destType );
+               compiler->convert( target, getType(),inDest, destType, isBoolInt() );
             }
             else if (op==aoSet)
             {
@@ -5334,7 +5387,7 @@ struct MemReferenceSetter : public CppiaExpr
                      genWriteBarrier(compiler, sJitThis, targetType==jtString ? (target+StringOffset::Ptr).as(jtPointer) : target );
                   #endif
 
-                  compiler->convert( tmp,getType(),inDest, destType );
+                  compiler->convert( tmp,getType(),inDest, destType, isBoolInt() );
                }
                else
                {
@@ -5345,7 +5398,7 @@ struct MemReferenceSetter : public CppiaExpr
                      genWriteBarrier(compiler, sJitThis, targetType==jtString ? (target+StringOffset::Ptr).as(jtPointer) : target );
                   #endif
 
-                  compiler->convert( target,getType(),inDest, destType );
+                  compiler->convert( target,getType(),inDest, destType, isBoolInt() );
                }
             }
             else
@@ -5363,7 +5416,7 @@ struct MemReferenceSetter : public CppiaExpr
                   genWriteBarrier(compiler, sJitThis, targetType==jtString ? (target+StringOffset::Ptr).as(jtPointer) : target );
                #endif
 
-               compiler->convert( tmp, getType(),inDest, destType );
+               compiler->convert( tmp, getType(),inDest, destType, isBoolInt() );
             }
             break;
             }
@@ -5386,7 +5439,7 @@ struct MemReferenceSetter : public CppiaExpr
             compiler->move( sJitTemp2,  JitVal( (void *)pointer ) );
             compiler->move( sJitTemp2.star(targetType), tmpVal );
 
-            compiler->convert( tmpVal, getType(), inDest, destType );
+            compiler->convert( tmpVal, getType(), inDest, destType, isBoolInt() );
 
             }
             break;
@@ -5577,7 +5630,7 @@ struct MemReferenceCrement : public CppiaExpr
       T *t = MEMGETPTR;
       MemSlot<T,REFMODE> slot(t);
       CREMENT::run(slot.get());
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
    }
    int runInt(CppiaCtx *ctx) HXCPP_OVERRIDE {
@@ -5585,7 +5638,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       int result = ValToInt( CREMENT::run(slot.get()) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result;
    }
@@ -5594,7 +5647,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Float result = ValToFloat( CREMENT::run(slot.get()));
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result;
    }
@@ -5603,7 +5656,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       String result = ValToString( CREMENT::run(slot.get()) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result;
    }
@@ -5613,7 +5666,7 @@ struct MemReferenceCrement : public CppiaExpr
       MemSlot<T,REFMODE> slot(t);
       BCR_CHECK;
       Dynamic result( CREMENT::run(slot.get()) );
-      slot.store();
+      slot.store(ctx);
       MEM_WB_CHECK;
       return result.mPtr;
    }
@@ -5946,16 +5999,21 @@ struct LengthReference : public MemReference<int,REFMODE>
 {
    const char  *type;
    CppiaModule *module;
+   // What the array read is, or arrNotArray for a String
+   ArrayType   ofArray;
 
-   LengthReference(CppiaExpr *inSrc, const char *inType, int inOffset, CppiaExpr *inExpr=0)
-      : MemReference<int,REFMODE>(inSrc, inOffset, inExpr), type(inType), module(0)
+   LengthReference(CppiaExpr *inSrc, const char *inType, int inOffset, CppiaExpr *inExpr=0, ArrayType inOfArray=arrNotArray)
+      : MemReference<int,REFMODE>(inSrc, inOffset, inExpr), type(inType), module(0), ofArray(inOfArray)
    {
    }
    const char *getName() HXCPP_OVERRIDE { return "length"; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       module = &inModule;
-      return MemReference<int,REFMODE>::link(inModule);
+      MemReference<int,REFMODE>::link(inModule);
+      if (this->object)
+         this->object = toArrayOf(this->object, ofArray);
+      return this;
    }
    CppiaExpr *makeSetter(AssignOp op,CppiaExpr *inValue) HXCPP_OVERRIDE
    {
@@ -5983,7 +6041,7 @@ struct VirtualArrayLength : public CppiaIntExpr
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       module = &inModule;
-      thisExpr = thisExpr->link(inModule);
+      thisExpr = toArrayOf(thisExpr->link(inModule), arrAny);
       return this;
    }
    CppiaExpr *makeSetter(AssignOp op,CppiaExpr *inValue) HXCPP_OVERRIDE
@@ -6018,6 +6076,153 @@ struct VirtualArrayLength : public CppiaIntExpr
 };
 
 
+// Sets a host's field or static that holds an object. The script's file does not say what the
+//  host declares, so an array that is not of the kind there now, which can be one of another
+//  kind than the host's code reads, is set by name, as the host's code for that converts it
+struct HostObjectSetter : public CppiaDynamicExpr
+{
+   CppiaExpr   *object;
+   hx::Class   staticClass;
+   hx::Object  **pointer;
+   int         offset;
+   CppiaExpr   *value;
+   String      name;
+
+   HostObjectSetter(CppiaExpr *inSrc, CppiaExpr *inObject, hx::Class inClass, hx::Object **inPointer,
+                    int inOffset, CppiaExpr *inValue, String inName)
+      : CppiaDynamicExpr(inSrc), object(inObject), staticClass(inClass), pointer(inPointer),
+        offset(inOffset), value(inValue), name(inName)
+   {
+   }
+   const char *getName() HXCPP_OVERRIDE { return "HostObjectSetter"; }
+
+   void mark(hx::MarkContext *__inCtx) HXCPP_OVERRIDE { HX_MARK_MEMBER(staticClass); HX_MARK_MEMBER(name); }
+   #ifdef HXCPP_VISIT_ALLOCS
+   void visit(hx::VisitContext *__inCtx) HXCPP_OVERRIDE { HX_VISIT_MEMBER(staticClass); HX_VISIT_MEMBER(name); }
+   #endif
+
+   hx::Object *store(hx::Object *inObject, hx::Object *inValue)
+   {
+      hx::Object **slot = pointer ? pointer : (hx::Object **)((char *)inObject + offset);
+      if (inValue && inValue->__GetType()==vtArray && !(*slot && *(void **)*slot==*(void **)inValue))
+      {
+         hx::Object *old = *slot;
+         (pointer ? (hx::Object *)staticClass.mPtr : inObject)->__SetField(name, Dynamic(inValue), HX_PROP_NEVER);
+         // The code for that leaves out some statics, as an abstract's
+         if (*slot!=old)
+            return *slot;
+      }
+      *slot = inValue;
+      #ifdef HXCPP_GC_GENERATIONAL
+      if (!pointer)
+         HX_OBJ_WB_GET(inObject, inValue);
+      #endif
+      return inValue;
+   }
+
+   hx::Object *runObject(CppiaCtx *ctx) HXCPP_OVERRIDE
+   {
+      hx::Object *obj = 0;
+      if (!pointer)
+      {
+         obj = object ? object->runObject(ctx) : ctx->getThis();
+         BCR_CHECK;
+         CPPIA_CHECK(obj);
+      }
+      hx::Object *val = value->runObject(ctx);
+      BCR_CHECK;
+      return store(obj, val);
+   }
+
+   #ifdef CPPIA_JIT
+   static hx::Object * SLJIT_FUNC nativeStore(HostObjectSetter *inSetter, hx::Object *inObject, hx::Object *inValue)
+   {
+      TRY_NATIVE
+      return inSetter->store(inObject, inValue);
+      CATCH_NATIVE
+      return 0;
+   }
+
+   void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
+   {
+      JitTemp obj(compiler, jtPointer);
+      if (pointer)
+         compiler->move(obj, (void *)0);
+      else if (object)
+      {
+         object->genCode(compiler, obj, etObject);
+         genNullReferenceExceptionCheck(compiler, obj);
+      }
+      else
+         compiler->move(obj, sJitThis);
+      value->genCode(compiler, sJitArg2.as(jtPointer), etObject);
+      compiler->callNative( (void *)nativeStore, (void *)this, obj, sJitArg2.as(jtPointer) );
+      compiler->checkException();
+      if (destType!=etVoid && destType!=etNull)
+         compiler->convertReturnReg(etObject, inDest, destType);
+   }
+   #endif
+};
+
+template<int REFMODE>
+struct HostObjectReference : public MemReference<hx::Object *,REFMODE>
+{
+   typedef MemReference<hx::Object *,REFMODE> super;
+   hx::Class   hostClass;
+   String      name;
+   CppiaModule *module;
+
+   HostObjectReference(CppiaExpr *inSrc, int inOffset, CppiaExpr *inExpr, hx::Class inClass, String inName)
+      : super(inSrc, inOffset, inExpr), hostClass(inClass), name(inName), module(0)
+   {
+   }
+   HostObjectReference(CppiaExpr *inSrc, hx::Object **inPointer, hx::Class inClass, String inName)
+      : super(inSrc, inPointer), hostClass(inClass), name(inName), module(0)
+   {
+   }
+   CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
+   {
+      module = &inModule;
+      super::link(inModule);
+      if (REFMODE!=locAbsolute)
+         inModule.markable.push_back(this);
+      return this;
+   }
+   void mark(hx::MarkContext *__inCtx) HXCPP_OVERRIDE
+   {
+      if (this->pointer)
+         super::mark(__inCtx);
+      HX_MARK_MEMBER(hostClass);
+      HX_MARK_MEMBER(name);
+   }
+   #ifdef HXCPP_VISIT_ALLOCS
+   void visit(hx::VisitContext *__inCtx) HXCPP_OVERRIDE
+   {
+      if (this->pointer)
+         super::visit(__inCtx);
+      HX_VISIT_MEMBER(hostClass);
+      HX_VISIT_MEMBER(name);
+   }
+   #endif
+   CppiaExpr *makeSetter(AssignOp op,CppiaExpr *inValue) HXCPP_OVERRIDE
+   {
+      // Only a field in the host's lists can be set by name
+      Array<String> names = this->pointer ? hostClass->GetClassFields() : hostClass->GetInstanceFields();
+      if (op!=aoSet || !names.mPtr || names->Find(name)<0)
+         return super::makeSetter(op, inValue);
+      HostObjectSetter *result = new HostObjectSetter(this, this->object, hostClass, this->pointer, this->offset,
+                                                      inValue, name);
+      module->markable.push_back(result);
+      return result;
+   }
+};
+
+CppiaExpr *createHostStaticAccess(CppiaExpr *inSrc, hx::Class inClass, String inName, hx::Object **inPtr)
+{
+   return new HostObjectReference<locAbsolute>(inSrc, inPtr, inClass, inName);
+}
+
+
 struct GetFieldByLinkage : public CppiaExpr
 {
    int         fieldId;
@@ -6042,6 +6247,7 @@ struct GetFieldByLinkage : public CppiaExpr
       CppiaExpr *replace = 0;
       FieldStorage storeType = fsUnknown;
       bool hostField = false;
+      ArrayType fieldArray = arrNotArray;
 
       if (type->haxeClass.mPtr)
       {
@@ -6062,6 +6268,7 @@ struct GetFieldByLinkage : public CppiaExpr
          {
             offset = var->offset;
             storeType = var->storeType;
+            fieldArray = var->type->arrayType;
             DBGLOG(" found script var %s = %d (%d)\n", field.out_str(), offset, storeType);
          }
       }
@@ -6095,16 +6302,29 @@ struct GetFieldByLinkage : public CppiaExpr
                // which a script closure must be converted to on the way in
                // (HaxeFoundation/hxcpp#1324); other object fields hold the
                // object as it is
-               #if (HXCPP_API_LEVEL>=500)
                if (hostField)
                {
+                  #if (HXCPP_API_LEVEL>=500)
                   forceNamedAccess = true;
+                  #else
+                  replace = object ?
+                     (CppiaExpr*)new HostObjectReference<locObj>(this,offset,object,type->haxeClass,field):
+                     (CppiaExpr*)new HostObjectReference<locThis>(this,offset,0,type->haxeClass,field);
+                  #endif
                   break;
                }
-               #endif
-               replace = object ?
-                     (CppiaExpr*)new MemReference<hx::Object *,locObj>(this,offset,object):
-                     (CppiaExpr*)new MemReference<hx::Object *,locThis>(this,offset);
+               if (object)
+               {
+                  MemReference<hx::Object *,locObj> *ref = new MemReference<hx::Object *,locObj>(this,offset,object);
+                  ref->arrayType = fieldArray;
+                  replace = ref;
+               }
+               else
+               {
+                  MemReference<hx::Object *,locThis> *ref = new MemReference<hx::Object *,locThis>(this,offset);
+                  ref->arrayType = fieldArray;
+                  replace = ref;
+               }
                break;
             case fsByte:
             case fsUnknown:
@@ -6123,7 +6343,7 @@ struct GetFieldByLinkage : public CppiaExpr
          {
             int offset = (int) offsetof( Array_obj<int>, length );
             replace = object ?
-               (CppiaExpr*)new LengthReference<locObj>(this,"Array",offset,object):
+               (CppiaExpr*)new LengthReference<locObj>(this,"Array",offset,object,type->arrayType):
                (CppiaExpr*)new LengthReference<locThis>(this,"Array",offset);
          }
       }
@@ -6375,6 +6595,84 @@ struct NullVal : public CppiaExpr
 };
 
 
+#ifdef CPPIA_JIT
+static hx::Object * SLJIT_FUNC nativeToArrayKind(hx::Object *inObject, int inType)
+{
+   TRY_NATIVE
+   return toArrayKind(inObject, (ArrayType)inType);
+   CATCH_NATIVE
+   return 0;
+}
+
+// Makes the object in ioObject an array of inType
+static void genObjectToArrayKind(CppiaCompiler *compiler, JitReg ioObject, ArrayType inType)
+{
+   JumpId isNull = compiler->compare(cmpP_ZERO, ioObject.as(jtPointer), (void *)0);
+   JumpId isKind = compiler->compare(cmpP_EQUAL, ioObject.star(jtPointer,0), JitVal(getArrayVTable(inType)));
+   compiler->callNative( (void *)nativeToArrayKind, ioObject.as(jtPointer), (int)inType );
+   compiler->checkException();
+   compiler->move(ioObject.as(jtPointer), sJitReturnReg.as(jtPointer));
+   compiler->comeFrom(isKind);
+   compiler->comeFrom(isNull);
+}
+
+void genToArrayKind(CppiaCompiler *compiler, const JitVal &ioSlot, ArrayType inType)
+{
+   compiler->move(sJitTemp0, ioSlot.as(jtPointer));
+   genObjectToArrayKind(compiler, sJitTemp0, inType);
+   compiler->move(ioSlot.as(jtPointer), sJitTemp0.as(jtPointer));
+}
+#endif
+
+// See toArrayOf
+struct ArrayOf : public CppiaDynamicExpr
+{
+   CppiaExpr *value;
+   ArrayType type;
+   void      *vtable;
+
+   ArrayOf(CppiaExpr *inValue, ArrayType inType) : CppiaDynamicExpr(inValue)
+   {
+      value = inValue;
+      type = inType;
+      vtable = getArrayVTable(inType);
+   }
+   const char *getName() HXCPP_OVERRIDE { return "ArrayOf"; }
+   ExprType getType() HXCPP_OVERRIDE { return etObject; }
+
+   void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE { value->runVoid(ctx); }
+   hx::Object *runObject(CppiaCtx *ctx) HXCPP_OVERRIDE
+   {
+      hx::Object *result = value->runObject(ctx);
+      BCR_CHECK;
+      return result && *(void **)result!=vtable ? toArrayKind(result, type) : result;
+   }
+
+   #ifdef CPPIA_JIT
+   void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
+   {
+      if (destType!=etObject)
+      {
+         value->genCode(compiler, inDest, destType);
+         return;
+      }
+      JitReg array = isMemoryVal(inDest) ? sJitTemp0 : JitReg(inDest.reg0, jtPointer);
+      value->genCode(compiler, array.as(jtPointer), etObject);
+      genObjectToArrayKind(compiler, array, type);
+      if (isMemoryVal(inDest))
+         compiler->move(inDest.as(jtPointer), array.as(jtPointer));
+   }
+   #endif
+};
+
+CppiaExpr *toArrayOf(CppiaExpr *inValue, ArrayType inType)
+{
+   if (inType==arrNotArray || inValue->getArrayType()==inType || dynamic_cast<NullVal *>(inValue))
+      return inValue;
+   return new ArrayOf(inValue, inType);
+}
+
+
 struct PosInfo : public CppiaExprWithValue
 {
    int fileId;
@@ -6487,6 +6785,7 @@ struct ArrayDef : public CppiaDynamicExpr
 
 
    const char *getName() HXCPP_OVERRIDE { return "ArrayDef"; }
+   ArrayType getArrayType() HXCPP_OVERRIDE { return arrayType; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       TypeData *type = inModule.types[classId];
@@ -6832,7 +7131,16 @@ struct ArrayDef : public CppiaDynamicExpr
       }
 
 
-   DynIndexFunc(dynAdd, +Dynamic(args->rvalue.obj) );
+   template<bool KNOWN_NUMBER>
+   hx::Object * SLJIT_FUNC dynAdd(hx::Object *inObj, DynIndexArgs *args)
+   {
+      TRY_NATIVE
+      Dynamic result = addDynamics(Dynamic(args->lvalue.obj), Dynamic(args->rvalue.obj), KNOWN_NUMBER);
+      inObj->__SetItem( args->index.ival, result);
+      return result.mPtr;
+      CATCH_NATIVE
+      return 0;
+   }
    DynIndexFunc(dynMult, * args->rvalue.dval );
    DynIndexFunc(dynDiv, / args->rvalue.dval );
    DynIndexFunc(dynSub, - args->rvalue.dval );
@@ -6923,7 +7231,7 @@ struct DynamicArrayI : public CppiaDynamicExpr
 
       switch(assign)
       {
-         case aoAdd: val1 = val0 + Dynamic(value->runObject(ctx)); break;
+         case aoAdd: val1 = addDynamics(val0, value->runObject(ctx), isKnownNumber(value)); break;
          case aoMult: val1 = val0 * value->runFloat(ctx); break;
          case aoDiv: val1 = val0 / value->runFloat(ctx); break;
          case aoSub: val1 = val0 - value->runFloat(ctx); break;
@@ -7026,7 +7334,10 @@ struct DynamicArrayI : public CppiaDynamicExpr
 
       switch(assign)
       {
-         case aoAdd: func = (void *)dynAdd; type = etObject; break;
+         case aoAdd:
+            func = isKnownNumber(value) ? (void *)dynAdd<true> : (void *)dynAdd<false>;
+            type = etObject;
+            break;
 
          case aoMult: func = (void *)dynMult; type = etFloat; break;
          case aoDiv: func = (void *)dynDiv; type = etFloat; break;
@@ -7197,7 +7508,7 @@ struct ArrayAccessI : public CppiaDynamicExpr
          return before + (crement==coPreInc || crement==coPostInc ? 1 : -1);
       switch(assign)
       {
-         case aoAdd: return before + inValue;
+         case aoAdd: return addDynamics(before, inValue, isKnownNumber(value));
          case aoMult: return before * (Float)inValue;
          case aoDiv: return before / (Float)inValue;
          case aoSub: return before - (Float)inValue;
@@ -7582,7 +7893,10 @@ struct VarDecl : public CppiaVoidExpr
       //  makes it null. A function literal makes a closure of that function
       var.writes++;
       if (init && var.expressionType==etObject)
+      {
          var.literal = dynamic_cast<ScriptCallable *>(init);
+         init = toArrayOf(init, var.type->arrayType);
+      }
       return this;
    }
 
@@ -7917,6 +8231,33 @@ struct SwitchExpr : public CppiaExpr
       return this;
    }
 
+   // A Dynamic value and one of its cases, as compiled code compares them: with a
+   //  String as text, with anything else as the == of a script does. Dynamic's
+   //  own == reads either side as a number when the other is one, so "1" and
+   //  true took the case of 1, and false that of any text
+   static bool isCase(const Dynamic &inValue, const Dynamic &inCase, bool inText)
+   {
+      return inText ? inValue==inCase.Cast<String>() : hx::IsEq(inValue,inCase);
+   }
+
+   CppiaExpr *getObjectBody(CppiaCtx *ctx)
+   {
+      Dynamic value;
+      runValue(value,ctx,condition);
+      for(int i=0;i<caseCount;i++)
+      {
+         Case &c = cases[i];
+         for(int j=0;j<c.conditions.size();j++)
+         {
+            Dynamic caseVal;
+            runValue(caseVal,ctx,c.conditions[j]);
+            if (isCase(value,caseVal,c.conditions[j]->getType()==etString))
+               return c.body;
+         }
+      }
+      return defaultCase;
+   }
+
    template<typename T>
    CppiaExpr *TGetBody(CppiaCtx *ctx)
    {
@@ -7967,7 +8308,7 @@ struct SwitchExpr : public CppiaExpr
              }
              return TGetBody<Float>(ctx);
          // Enum
-         case etObject : return TGetBody<Dynamic>(ctx);
+         case etObject : return getObjectBody(ctx);
          default: ;
       }
 
@@ -8021,7 +8362,16 @@ struct SwitchExpr : public CppiaExpr
 
    static int SLJIT_FUNC sameObject(hx::Object *o0, hx::Object *o1)
    {
-      return Dynamic(o0) == Dynamic(o1);
+      return isCase(o0,o1,false);
+   }
+
+   // Calls the value's own toString, which may throw
+   static int SLJIT_FUNC sameText(hx::Object *o0, hx::Object *o1)
+   {
+      TRY_NATIVE
+      return isCase(o0,o1,true);
+      CATCH_NATIVE
+      return 0;
    }
 
    void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
@@ -8069,7 +8419,10 @@ struct SwitchExpr : public CppiaExpr
             else if (switchType==etObject)
             {
                c.conditions[j]->genCode(compiler, sJitTemp1, switchType);
-               compiler->callNative( (void *)sameObject, test, sJitArg1.as(jtPointer) );
+               bool text = c.conditions[j]->getType()==etString;
+               compiler->callNative( text ? (void *)sameText : (void *)sameObject, test, sJitArg1.as(jtPointer) );
+               if (text)
+                  compiler->checkException();
 
                if (last)
                   nextCase = compiler->compare(cmpI_EQUAL, sJitReturnReg.as(jtInt), (int) 0);
@@ -8216,7 +8569,17 @@ struct TryExpr : public CppiaVoidExpr
             compiler->move(exception, (void *)0);
             compiler->comeFrom(notNull);
             ExprType type = c.var.expressionType;
-            compiler->convert(exception, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
+            JitVal thrown = exception;
+            if (type==etString)
+            {
+               // This checks for an exception from toString, so the caught one goes first
+               compiler->move(sJitArg0.as(jtPointer), exception);
+               compiler->move(exception, (void *)0);
+               thrown = sJitArg0.as(jtPointer);
+            }
+            compiler->convert(thrown, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
+            if (c.type->arrayType!=arrNotArray)
+               genToArrayKind(compiler, JitFramePos(c.var.stackPos,jtPointer), c.type->arrayType);
             compiler->move(exception, (void *)0);
 
             c.body->genCode(compiler, inDest, destType);
@@ -8303,8 +8666,12 @@ struct VarRef : public CppiaExpr
             replace = new MemReference<String,locStack>(this,var->stackPos);
             break;
          case fsObject:
-            replace = new MemReference<hx::Object *,locStack>(this,var->stackPos);
+            {
+            MemReference<hx::Object *,locStack> *ref = new MemReference<hx::Object *,locStack>(this,var->stackPos);
+            ref->arrayType = var->type->arrayType;
+            replace = ref;
             break;
+            }
          default: ;
       }
       if (replace)
@@ -8407,6 +8774,8 @@ struct RetVal : public CppiaVoidExpr
             throw "Return outside a function";
          value = value->link(inModule);
          returnType = inModule.layout->returnType;
+         if (returnType==etObject)
+            value = toArrayOf(value, inModule.layout->returnArray);
       }
       else
          returnType = etNull;
@@ -8733,6 +9102,10 @@ struct ThrowExpr : public CppiaVoidExpr
       value = createCppiaExpr(stream);
    }
    const char *getName() HXCPP_OVERRIDE { return "ThrowExpr"; }
+   // It gives no value, but it can stand where one is wanted, as a call's argument
+   //  or what a switch looks at. The code around it needs a type to make a place
+   //  for that value, which is never reached
+   ExprType getType() HXCPP_OVERRIDE { return etObject; }
    CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
    {
       value = value->link(inModule);
@@ -9087,26 +9460,30 @@ struct BitShiftL : public BitOpBase
 
 #ifdef CPPIA_JIT
 
+template<bool KNOWN_NUMBER>
 void SLJIT_FUNC dynamicAddStr(hx::Object *inObj1, hx::Object *inObj2, String *outString) {
    TRY_NATIVE
-   JitStore(outString, Dynamic(inObj1) + Dynamic(inObj2));
+   JitStore(outString, addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER));
    CATCH_NATIVE
 }
+template<bool KNOWN_NUMBER>
 void *SLJIT_FUNC dynamicAddObj(hx::Object *inObj1, hx::Object *inObj2) {
    TRY_NATIVE
-   return (Dynamic(inObj1) + Dynamic(inObj2)).mPtr;
+   return addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER).mPtr;
    CATCH_NATIVE
    return 0;
 }
+template<bool KNOWN_NUMBER>
 int SLJIT_FUNC dynamicAddInt(hx::Object *inObj1, hx::Object *inObj2) {
    TRY_NATIVE
-   return Dynamic(inObj1) + Dynamic(inObj2);
+   return addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER);
    CATCH_NATIVE
    return 0;
 }
+template<bool KNOWN_NUMBER>
 void SLJIT_FUNC dynamicAddFloat(hx::Object *inObj1, hx::Object *inObj2, double *outResult) {
    TRY_NATIVE
-   JitStore(outResult, (Dynamic(inObj1) + Dynamic(inObj2)));
+   JitStore(outResult, addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER));
    CATCH_NATIVE
 }
 
@@ -9132,12 +9509,14 @@ struct SpecialAdd : public CppiaExpr
 {
    CppiaExpr *left;
    CppiaExpr *right;
+   bool      knownNumber;
 
    SpecialAdd(const CppiaExpr *inSrc, CppiaExpr *inLeft, CppiaExpr *inRight)
       : CppiaExpr(inSrc)
    {
       left = inLeft;
       right = inRight;
+      knownNumber = isKnownNumber(left) || isKnownNumber(right);
    }
    const char *getName() HXCPP_OVERRIDE { return "SpecialAdd"; }
    void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE
@@ -9151,7 +9530,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return lval + Dynamic(right->runObject(ctx));
+         return addDynamics(lval, right->runObject(ctx), knownNumber);
       }
       else
       {
@@ -9166,7 +9545,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return (lval + Dynamic(right->runObject(ctx))).mPtr;
+         return addDynamics(lval, right->runObject(ctx), knownNumber).mPtr;
       }
 
       return Dynamic(runString(ctx)).mPtr;
@@ -9177,7 +9556,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return (lval + Dynamic(right->runObject(ctx)))->__ToInt();
+         return addDynamics(lval, right->runObject(ctx), knownNumber)->__ToInt();
       }
 
       left->runVoid(ctx);
@@ -9191,7 +9570,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return (lval + Dynamic(right->runObject(ctx)))->__ToDouble();
+         return addDynamics(lval, right->runObject(ctx), knownNumber)->__ToDouble();
       }
 
       left->runVoid(ctx);
@@ -9279,47 +9658,52 @@ struct SpecialAdd : public CppiaExpr
    }
 
    // Dynamic's + on the objects at inLeft and inRight, its result as destType
-   static void genDynamicAdd(CppiaCompiler *compiler, const JitVal &inLeft, const JitVal &inRight,
+   void genDynamicAdd(CppiaCompiler *compiler, const JitVal &inLeft, const JitVal &inRight,
                              const JitVal &inDest, ExprType destType)
    {
+      void *func = 0;
       switch(destType)
       {
          case etString:
+            func = knownNumber ? (void *)dynamicAddStr<true> : (void *)dynamicAddStr<false>;
             if (inDest.offset==0)
             {
-               compiler->callNative((void *)dynamicAddStr, inLeft, inRight, inDest.getReg());
+               compiler->callNative(func, inLeft, inRight, inDest.getReg());
                compiler->checkException();
             }
             else
             {
                compiler->add(sJitTemp2, inDest.getReg(), inDest.offset);
-               compiler->callNative((void *)dynamicAddStr, inLeft, inRight, sJitTemp2);
+               compiler->callNative(func, inLeft, inRight, sJitTemp2);
                compiler->checkException();
             }
             break;
 
          case etObject:
-            compiler->callNative((void *)dynamicAddObj, inLeft, inRight);
+            func = knownNumber ? (void *)dynamicAddObj<true> : (void *)dynamicAddObj<false>;
+            compiler->callNative(func, inLeft, inRight);
             compiler->checkException();
             compiler->move(inDest, sJitReturnReg.as(jtPointer));
             break;
 
          case etInt:
-            compiler->callNative((void *)dynamicAddInt, inLeft, inRight);
+            func = knownNumber ? (void *)dynamicAddInt<true> : (void *)dynamicAddInt<false>;
+            compiler->callNative(func, inLeft, inRight);
             compiler->checkException();
             compiler->move(inDest, sJitReturnReg.as(jtInt));
             break;
 
          case etFloat:
+            func = knownNumber ? (void *)dynamicAddFloat<true> : (void *)dynamicAddFloat<false>;
             if (isMemoryVal(inDest))
             {
-               compiler->callNative((void *)dynamicAddFloat, inLeft, inRight,inDest.as(jtFloat));
+               compiler->callNative(func, inLeft, inRight,inDest.as(jtFloat));
                compiler->checkException();
             }
             else
             {
                JitTemp result(compiler,jtFloat);
-               compiler->callNative((void *)dynamicAddFloat, inLeft, inRight, result);
+               compiler->callNative(func, inLeft, inRight, result);
                compiler->checkException();
                compiler->move(inDest,result);
             }

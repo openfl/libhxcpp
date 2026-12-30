@@ -1,0 +1,66 @@
+local 5 true
+field 2.5 true
+static 0.5 true
+item 5 true
+past the end 5 true
+field by name 5 true
+missing field 0.5 true
+item by index 5 true
+call 9 true
+on the right 5 true
+float on the right 0.5 true
+typed 5 0.5 5
+local += 5 true
+field += 2.5 true
+static += 0.5 true
+item += 5 true
+past the end += 5 true
+field by name += 5 true
+missing field += 0.5 true
+item by index += 5 true
+twice 10 7.5 5.5 [10,s,null,5] 10 5.5 [10,s]
+a Bool 6 true
+a Bool on the right 6 true
+a list 5 true
+an object 0.5 true
+others 6 5 1.5
+null and a text nullx false
+a text and a number t5 false
+a number and a text 5t false
+null and a Bool nulltrue false
+two Dynamics null5 false
+a Bool and a Dynamic true5 false
+missing field += text nullx false
+local 5 true
+field 2.5 true
+static 0.5 true
+item 5 true
+past the end 5 true
+field by name 5 true
+missing field 0.5 true
+item by index 5 true
+call 9 true
+on the right 5 true
+float on the right 0.5 true
+typed 5 0.5 5
+local += 5 true
+field += 2.5 true
+static += 0.5 true
+item += 5 true
+past the end += 5 true
+field by name += 5 true
+missing field += 0.5 true
+item by index += 5 true
+twice 10 7.5 5.5 [10,s,null,5] 10 5.5 [10,s]
+a Bool 6 true
+a Bool on the right 6 true
+a list 5 true
+an object 0.5 true
+others 6 5 1.5
+null and a text nullx false
+a text and a number t5 false
+a number and a text 5t false
+null and a Bool nulltrue false
+two Dynamics null5 false
+a Bool and a Dynamic true5 false
+missing field += text nullx false

@@ -227,6 +227,8 @@ struct CppiaExpr : public CppiaOwned<CppiaExpr>
 
 
    virtual ExprType    getType() { return etObject; }
+   // The kind of array this always gives, null apart, or arrNotArray where that is not known
+   virtual ArrayType   getArrayType() { return arrNotArray; }
 
    virtual int         runInt(CppiaCtx *ctx)    { return hx::DoubleToInt(runFloat(ctx)); }
    virtual Float       runFloat(CppiaCtx *ctx) { return 0.0; }
@@ -271,12 +273,35 @@ struct CppiaDynamicExpr : public CppiaExpr
 };
 
 
+// A script names the kind of array it works with where it uses one, and what it finds can be
+//  an array of another kind: an Array<Array<Int>> holds its arrays as objects, so rows[0] gives
+//  the array of Ints in it whether the script's type for it is Array<Int> or Array<Dynamic>, and
+//  a value from a Dynamic, or from a type parameter's Array<T>, can be any array. Haxe writes no
+//  cast there. Generated C++ has the type of every variable, and makes such an array the kind it
+//  wants as it stores or uses it: a VirtualArray over the same elements for an Array<Dynamic>, and
+//  what the array holds converted for any other kind. So does what follows
+
+// The vtable of the arrays of inType, which tells them from every other object
+void *getArrayVTable(ArrayType inType);
+// inObject as an array of inType, as generated C++ converts it. Any object but an array as it is
+hx::Object *toArrayKind(hx::Object *inObject, ArrayType inType);
+// An expression that gives what inValue, which is linked, does, as an array of inType: inValue
+//  itself where it always gives one, or for arrNotArray
+CppiaExpr *toArrayOf(CppiaExpr *inValue, ArrayType inType);
+#ifdef CPPIA_JIT
+// Makes the object in ioSlot, which is in memory, an array of inType
+void genToArrayKind(CppiaCompiler *compiler, const JitVal &ioSlot, ArrayType inType);
+#endif
+
+
 struct ArrayBuiltinBase : public CppiaExpr
 {
    CppiaExpr *thisExpr;
    Expressions args;
 
-   ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions);
+   ArrayType arrayType;
+
+   ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, ArrayType inType);
    const char *getName() HXCPP_OVERRIDE;
    CppiaExpr *link(CppiaModule &inData) HXCPP_OVERRIDE;
 };
@@ -311,6 +336,8 @@ struct ScriptCallable : public CppiaDynamicExpr
    bool hasDefaults;
 
    std::vector<CppiaStackVar> args;
+   // The arguments that are arrays, which a call can give an array of another kind
+   std::vector<CppiaStackVar *> arrayArgs;
    std::vector<bool>          hasDefault;
    std::vector<CppiaConst>    initVals;
    CppiaExpr *body;
@@ -474,6 +501,7 @@ struct ScriptCallable : public CppiaDynamicExpr
 
 
    // Run the actual function
+   void convertArrayArgs(CppiaCtx *ctx);
    void runFunction(CppiaCtx *ctx);
    void runFunctionClosure(CppiaCtx *ctx);
    void addStackVarsSpace(CppiaCtx *ctx);
@@ -492,7 +520,7 @@ void applyCallTypes(CppiaModule &inModule);
 //  literal that function, once the module is linked and every write is known
 void resolveLocalCalls(CppiaModule &inModule);
 CppiaExpr *createStaticAccess(CppiaExpr *inSrc, ExprType inType, void *inPtr);
-CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr);
+CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr, ArrayType inArrayType=arrNotArray);
 hx::Object * CPPIA_CALL createClosure(CppiaCtx *ctx, ScriptCallable *inFunction);
 hx::Object *createMemberClosure(hx::Object *, ScriptCallable *inFunction);
 ScriptCallable *getClosureFunction(hx::Object *inObj);
@@ -555,6 +583,7 @@ struct TypeData : public CppiaOwned<TypeData>
    TypeData(String inData);
 
    bool isClassOf(Dynamic inInstance);
+   bool canCast(hx::Object *inObject);
    void mark(hx::MarkContext *__inCtx);
    void visit(hx::VisitContext *__inCtx);
    void link(CppiaModule &inData);
@@ -644,6 +673,7 @@ struct StackLayout
    std::vector<CppiaStackVar *>  captureVars;
    StackLayout                   *parent;
    ExprType                      returnType;
+   ArrayType                     returnArray;
    int                           captureSize;
    int                           size;
 
@@ -1229,7 +1259,8 @@ inline static Float ValToFloat( const String &v ) { return v.raw_ptr() ? Dynamic
 inline static Float ValToFloat( hx::Object *v ) { return v ? v->__ToDouble() : 0; }
 inline static Float ValToFloat( const Dynamic &v ) { return v.mPtr ? v->__ToDouble() : 0.0; }
 
-inline static String ValToString( const bool &v ) { return v; }
+// By the constructor for a Bool, which is explicit: without it a Bool is an Int's 1 or 0
+inline static String ValToString( const bool &v ) { return String(v); }
 inline static String ValToString( const int &v ) { return String(v); }
 inline static String ValToString( const unsigned char &v ) { return String(v); }
 inline static String ValToString( const Float &v ) { return String(v); }
@@ -1352,6 +1383,32 @@ template<typename T> inline void AssignString(T &value, const String &s) {  }
 inline void AssignString(String &value, const String &s) { value = s; }
 inline void AssignString(Dynamic &value, const String &s) { value = s; }
 
+// Whether Haxe knows that this gives an Int or a Float
+inline bool isKnownNumber(CppiaExpr *inExpr)
+{
+   ExprType t = inExpr->getType();
+   return t==etFloat || (t==etInt && !inExpr->isBoolInt());
+}
+
+// A number or a String, or the number that anything else counts as: 1 for true,
+//  and 0 for null, false and an object
+inline Dynamic numberOrString(const Dynamic &inValue)
+{
+   int type = inValue.mPtr ? inValue->__GetType() : (int)vtNull;
+   if (type==vtInt || type==vtFloat || type==vtInt64 || type==vtString)
+      return inValue;
+   return Dynamic( inValue.mPtr ? inValue->__ToDouble() : 0.0 );
+}
+
+// Adds two Dynamics. When Haxe knows one of them to be a number, only a String
+//  makes the result a text, as in compiled code. Otherwise all but two numbers do
+inline Dynamic addDynamics(const Dynamic &inLeft, const Dynamic &inRight, bool inKnownNumber)
+{
+   if (inKnownNumber)
+      return numberOrString(inLeft) + numberOrString(inRight);
+   return inLeft + inRight;
+}
+
 struct AssignAdd
 {
    enum { op = aoAdd };
@@ -1372,7 +1429,7 @@ struct AssignAdd
       Dynamic left = ioVal;
       Dynamic rhs(value->runObject(ctx));
       BCR_CHECK;
-      ioVal = ( left + rhs).mPtr;
+      ioVal = addDynamics(left, rhs, isKnownNumber(value)).mPtr;
       return ioVal;
    }
    static hx::Object *run(Dynamic &ioVal, CppiaCtx *ctx, CppiaExpr *value)
@@ -1380,7 +1437,7 @@ struct AssignAdd
       Dynamic left = ioVal;
       Dynamic rhs(value->runObject(ctx));
       BCR_CHECK;
-      ioVal = left + rhs;
+      ioVal = addDynamics(left, rhs, isKnownNumber(value));
       return ioVal.mPtr;
    }
    template<typename T> static

@@ -150,7 +150,9 @@ Dynamic CppiaVar::setStaticValue(Dynamic inValue)
       case fsInt: *(int *)(valPointer) = inValue; return inValue;
       case fsFloat: *(Float *)(valPointer) = inValue; return inValue;
       case fsString: *(String *)(valPointer) = inValue; return inValue;
-      case fsObject: *(hx::Object **)(valPointer) = inValue.mPtr; return inValue;
+      case fsObject:
+         *(hx::Object **)(valPointer) = toArrayKind(inValue.mPtr, type->arrayType);
+         return inValue;
       case fsUnknown:
          break;
    }
@@ -163,7 +165,7 @@ Dynamic CppiaVar::setStaticValue(Dynamic inValue)
 CppiaExpr *CppiaVar::createAccess(CppiaExpr *inSrc)
 {
    if (valPointer)
-      return createStaticAccess(inSrc, storeType, valPointer);
+      return createStaticAccess(inSrc, storeType, valPointer, type ? type->arrayType : arrNotArray);
    if (isVirtual)
       throw "Direct access to extern field";
    //throw "Unlinked static variable";
@@ -293,7 +295,7 @@ void CppiaVar::link(CppiaModule &inModule)
    name = inModule.strings[nameId];
 
    if (init)
-      init = init->link(inModule);
+      init = toArrayOf(init->link(inModule), type->arrayType);
 }
 
 CppiaVar::Access CppiaVar::getAccess(CppiaStream &stream)
@@ -439,7 +441,7 @@ void CppiaStackVar::setInFrame(unsigned char *inFrame,Dynamic inValue)
          CppiaCtx::setSlot(ptr, String(inValue));
          break;
       case fsObject:
-         CppiaCtx::setSlot(ptr, inValue.mPtr);
+         CppiaCtx::setSlot(ptr, toArrayKind(inValue.mPtr, type->arrayType));
          break;
       case fsUnknown:
          break;

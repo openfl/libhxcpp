@@ -1,0 +1,32 @@
+field false true
+local false true
+static false true
+item false true
+chained to a Dynamic field true true
+chained to a Dynamic local true true
+chained to a field by name true true
+list false,false,true false
+text falsetruefalsetrue
+condition 1
+variables true true false true
+operators true false false true
+assignments false true
+arguments true>true>true>false>
+list [x,true,true]
+equal true true
+field false true
+local false true
+static false true
+item false true
+chained to a Dynamic field true true
+chained to a Dynamic local true true
+chained to a field by name true true
+list false,false,true false
+text falsetruefalsetrue
+condition 1
+variables true true false true
+operators true false false true
+assignments false true
+arguments true>true>true>false>
+list [x,true,true]
+equal true true
