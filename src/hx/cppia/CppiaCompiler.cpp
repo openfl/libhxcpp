@@ -125,7 +125,14 @@ static void SLJIT_FUNC intToStr(int inVal, String *outString)
 }
 static void SLJIT_FUNC objToStr(hx::Object *inVal, String *outString)
 {
-   JitStore(outString, inVal ? inVal->toString() : String());
+   // An object's own toString may throw, and jitted code cannot be unwound:
+   //  the exception becomes the pending one, which the caller checks for
+   String text;
+   TRY_NATIVE
+   if (inVal)
+      text = inVal->toString();
+   CATCH_NATIVE
+   JitStore(outString, text);
 }
 int SLJIT_FUNC objToInt(hx::Object *inVal)
 {
@@ -1385,6 +1392,7 @@ public:
                   makeAddress(sJitTemp1,inTarget);
                   callNative( (void *)objToStr, inSrc.as(jtPointer), sJitTemp1.as(jtPointer) );
                }
+               checkException();
                break;
 
 

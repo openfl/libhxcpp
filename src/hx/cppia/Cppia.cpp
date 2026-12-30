@@ -7917,6 +7917,33 @@ struct SwitchExpr : public CppiaExpr
       return this;
    }
 
+   // A Dynamic value and one of its cases, as compiled code compares them: with a
+   //  String as text, with anything else as the == of a script does. Dynamic's
+   //  own == reads either side as a number when the other is one, so "1" and
+   //  true took the case of 1, and false that of any text
+   static bool isCase(const Dynamic &inValue, const Dynamic &inCase, bool inText)
+   {
+      return inText ? inValue==inCase.Cast<String>() : hx::IsEq(inValue,inCase);
+   }
+
+   CppiaExpr *getObjectBody(CppiaCtx *ctx)
+   {
+      Dynamic value;
+      runValue(value,ctx,condition);
+      for(int i=0;i<caseCount;i++)
+      {
+         Case &c = cases[i];
+         for(int j=0;j<c.conditions.size();j++)
+         {
+            Dynamic caseVal;
+            runValue(caseVal,ctx,c.conditions[j]);
+            if (isCase(value,caseVal,c.conditions[j]->getType()==etString))
+               return c.body;
+         }
+      }
+      return defaultCase;
+   }
+
    template<typename T>
    CppiaExpr *TGetBody(CppiaCtx *ctx)
    {
@@ -7967,7 +7994,7 @@ struct SwitchExpr : public CppiaExpr
              }
              return TGetBody<Float>(ctx);
          // Enum
-         case etObject : return TGetBody<Dynamic>(ctx);
+         case etObject : return getObjectBody(ctx);
          default: ;
       }
 
@@ -8021,7 +8048,16 @@ struct SwitchExpr : public CppiaExpr
 
    static int SLJIT_FUNC sameObject(hx::Object *o0, hx::Object *o1)
    {
-      return Dynamic(o0) == Dynamic(o1);
+      return isCase(o0,o1,false);
+   }
+
+   // Calls the value's own toString, which may throw
+   static int SLJIT_FUNC sameText(hx::Object *o0, hx::Object *o1)
+   {
+      TRY_NATIVE
+      return isCase(o0,o1,true);
+      CATCH_NATIVE
+      return 0;
    }
 
    void genCode(CppiaCompiler *compiler, const JitVal &inDest, ExprType destType) HXCPP_OVERRIDE
@@ -8069,7 +8105,10 @@ struct SwitchExpr : public CppiaExpr
             else if (switchType==etObject)
             {
                c.conditions[j]->genCode(compiler, sJitTemp1, switchType);
-               compiler->callNative( (void *)sameObject, test, sJitArg1.as(jtPointer) );
+               bool text = c.conditions[j]->getType()==etString;
+               compiler->callNative( text ? (void *)sameText : (void *)sameObject, test, sJitArg1.as(jtPointer) );
+               if (text)
+                  compiler->checkException();
 
                if (last)
                   nextCase = compiler->compare(cmpI_EQUAL, sJitReturnReg.as(jtInt), (int) 0);
@@ -8216,7 +8255,15 @@ struct TryExpr : public CppiaVoidExpr
             compiler->move(exception, (void *)0);
             compiler->comeFrom(notNull);
             ExprType type = c.var.expressionType;
-            compiler->convert(exception, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
+            JitVal thrown = exception;
+            if (type==etString)
+            {
+               // This checks for an exception from toString, so the caught one goes first
+               compiler->move(sJitArg0.as(jtPointer), exception);
+               compiler->move(exception, (void *)0);
+               thrown = sJitArg0.as(jtPointer);
+            }
+            compiler->convert(thrown, etObject, compiler->local(c.var.stackPos, getJitType(type), true), type);
             compiler->move(exception, (void *)0);
 
             c.body->genCode(compiler, inDest, destType);

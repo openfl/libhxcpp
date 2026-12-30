@@ -1,0 +1,26 @@
+compiled
+numbers: one - one - - zero - - - - - - - - - -
+floats: one - one - - - - - - - half - - - - -
+bools: yes yes yes yes no no no no no no yes no no yes no yes
+texts: one one one yes - - empty - list - - leaf - - yes -
+mixed: number text number yes - - - null - text - - - number - -
+enums: - - - - - - - - - - - leaf node - - -
+throwing: one1unnamed one1unnamed one1unnamed othertruenamed otherfalseunnamed other0unnamed otherunnamed caught!caught!out! other[1]unnamed otheranamed caught!caught!out! otherLeafunnamed otherNode(Leaf,1)unnamed other2unnamed othertruenamed other2.5unnamed
+interpreted
+numbers: one - one - - zero - - - - - - - - - -
+floats: one - one - - - - - - - half - - - - -
+bools: yes yes yes yes no no no no no no yes no no yes no yes
+texts: one one one yes - - empty - list - - leaf - - yes -
+mixed: number text number yes - - - null - text - - - number - -
+enums: - - - - - - - - - - - leaf node - - -
+throwing: one1unnamed one1unnamed one1unnamed othertruenamed otherfalseunnamed other0unnamed otherunnamed caught!caught!out! other[1]unnamed otheranamed caught!caught!out! otherLeafunnamed otherNode(Leaf,1)unnamed other2unnamed othertruenamed other2.5unnamed
+int64: five true
+jit
+numbers: one - one - - zero - - - - - - - - - -
+floats: one - one - - - - - - - half - - - - -
+bools: yes yes yes yes no no no no no no yes no no yes no yes
+texts: one one one yes - - empty - list - - leaf - - yes -
+mixed: number text number yes - - - null - text - - - number - -
+enums: - - - - - - - - - - - leaf node - - -
+throwing: one1unnamed one1unnamed one1unnamed othertruenamed otherfalseunnamed other0unnamed otherunnamed caught!caught!out! other[1]unnamed otheranamed caught!caught!out! otherLeafunnamed otherNode(Leaf,1)unnamed other2unnamed othertruenamed other2.5unnamed
+int64: five true
