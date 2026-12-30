@@ -1353,6 +1353,32 @@ template<typename T> inline void AssignString(T &value, const String &s) {  }
 inline void AssignString(String &value, const String &s) { value = s; }
 inline void AssignString(Dynamic &value, const String &s) { value = s; }
 
+// Whether Haxe knows that this gives an Int or a Float
+inline bool isKnownNumber(CppiaExpr *inExpr)
+{
+   ExprType t = inExpr->getType();
+   return t==etFloat || (t==etInt && !inExpr->isBoolInt());
+}
+
+// A number or a String, or the number that anything else counts as: 1 for true,
+//  and 0 for null, false and an object
+inline Dynamic numberOrString(const Dynamic &inValue)
+{
+   int type = inValue.mPtr ? inValue->__GetType() : (int)vtNull;
+   if (type==vtInt || type==vtFloat || type==vtInt64 || type==vtString)
+      return inValue;
+   return Dynamic( inValue.mPtr ? inValue->__ToDouble() : 0.0 );
+}
+
+// Adds two Dynamics. When Haxe knows one of them to be a number, only a String
+//  makes the result a text, as in compiled code. Otherwise all but two numbers do
+inline Dynamic addDynamics(const Dynamic &inLeft, const Dynamic &inRight, bool inKnownNumber)
+{
+   if (inKnownNumber)
+      return numberOrString(inLeft) + numberOrString(inRight);
+   return inLeft + inRight;
+}
+
 struct AssignAdd
 {
    enum { op = aoAdd };
@@ -1373,7 +1399,7 @@ struct AssignAdd
       Dynamic left = ioVal;
       Dynamic rhs(value->runObject(ctx));
       BCR_CHECK;
-      ioVal = ( left + rhs).mPtr;
+      ioVal = addDynamics(left, rhs, isKnownNumber(value)).mPtr;
       return ioVal;
    }
    static hx::Object *run(Dynamic &ioVal, CppiaCtx *ctx, CppiaExpr *value)
@@ -1381,7 +1407,7 @@ struct AssignAdd
       Dynamic left = ioVal;
       Dynamic rhs(value->runObject(ctx));
       BCR_CHECK;
-      ioVal = left + rhs;
+      ioVal = addDynamics(left, rhs, isKnownNumber(value));
       return ioVal.mPtr;
    }
    template<typename T> static

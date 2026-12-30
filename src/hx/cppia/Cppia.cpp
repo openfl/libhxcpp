@@ -3151,7 +3151,7 @@ static void SLJIT_FUNC getFieldVariant( hx::Object *instance, String *name, cpp:
 static void SLJIT_FUNC addVariantObject( cpp::Variant *ioVar, hx::Object *inValue )
 {
    TRY_NATIVE
-   JitStore(ioVar, JitLoad(ioVar) + Dynamic(inValue));
+   JitStore(ioVar, Dynamic(JitLoad(ioVar)) + Dynamic(inValue));
    CATCH_NATIVE
 }
 
@@ -3159,7 +3159,9 @@ static void SLJIT_FUNC addVariantObject( cpp::Variant *ioVar, hx::Object *inValu
 static void SLJIT_FUNC addVariantInt( cpp::Variant *ioVar, int inValue )
 {
    TRY_NATIVE
-   JitStore(ioVar, JitLoad(ioVar) + inValue);
+   // A null counts as 0: it can be held as a null String, which would add its text
+   cpp::Variant before = JitLoad(ioVar);
+   JitStore(ioVar, before.isNull() ? cpp::Variant(inValue) : before + inValue);
    CATCH_NATIVE
 }
 
@@ -3175,7 +3177,9 @@ static void SLJIT_FUNC addVariantString( cpp::Variant *ioVar, String *inValue )
 static void SLJIT_FUNC addVariantFloat( cpp::Variant *ioVar, double *inValue )
 {
    TRY_NATIVE
-   JitStore(ioVar, JitLoad(ioVar) + JitLoad(inValue));
+   cpp::Variant before = JitLoad(ioVar);
+   double added = JitLoad(inValue);
+   JitStore(ioVar, before.isNull() ? cpp::Variant(added) : before + added);
    CATCH_NATIVE
 }
 
@@ -3380,7 +3384,7 @@ struct FieldByName : public CppiaDynamicExpr
 
       switch(assign)
       {
-         case aoAdd: val1 = val0 + Dynamic(value->runObject(ctx)); break;
+         case aoAdd: val1 = addDynamics(val0, value->runObject(ctx), isKnownNumber(value)); break;
          case aoMult: val1 = val0 * value->runFloat(ctx); break;
          case aoDiv: val1 = val0 / value->runFloat(ctx); break;
          case aoSub: val1 = val0 - value->runFloat(ctx); break;
@@ -4895,10 +4899,11 @@ static hx::Object * SLJIT_FUNC dynamicCatString(hx::Object *inLeft, String *inRi
 }
 
 
+template<bool KNOWN_NUMBER>
 static hx::Object * SLJIT_FUNC dynamicCatDynamic(hx::Object *inLeft, hx::Object *inRight)
 {
    TRY_NATIVE
-   return ( Dynamic(inLeft) + Dynamic(inRight) ).mPtr;
+   return addDynamics(Dynamic(inLeft), Dynamic(inRight), KNOWN_NUMBER).mPtr;
    CATCH_NATIVE
    return 0;
 }
@@ -5028,7 +5033,8 @@ void genSetter(CppiaCompiler *compiler, const JitVal &ioValue, ExprType exprType
             else
             {
                inExpr->genCode(compiler, sJitArg1, etObject);
-               compiler->callNative((void *)dynamicCatDynamic, ioValue, sJitArg1.as(jtPointer) );
+               void *func = isKnownNumber(inExpr) ? (void *)dynamicCatDynamic<true> : (void *)dynamicCatDynamic<false>;
+               compiler->callNative(func, ioValue, sJitArg1.as(jtPointer) );
                compiler->checkException();
             }
             compiler->move(ioValue, sJitReturnReg.as(jtPointer) );
@@ -6854,7 +6860,16 @@ struct ArrayDef : public CppiaDynamicExpr
       }
 
 
-   DynIndexFunc(dynAdd, +Dynamic(args->rvalue.obj) );
+   template<bool KNOWN_NUMBER>
+   hx::Object * SLJIT_FUNC dynAdd(hx::Object *inObj, DynIndexArgs *args)
+   {
+      TRY_NATIVE
+      Dynamic result = addDynamics(Dynamic(args->lvalue.obj), Dynamic(args->rvalue.obj), KNOWN_NUMBER);
+      inObj->__SetItem( args->index.ival, result);
+      return result.mPtr;
+      CATCH_NATIVE
+      return 0;
+   }
    DynIndexFunc(dynMult, * args->rvalue.dval );
    DynIndexFunc(dynDiv, / args->rvalue.dval );
    DynIndexFunc(dynSub, - args->rvalue.dval );
@@ -6945,7 +6960,7 @@ struct DynamicArrayI : public CppiaDynamicExpr
 
       switch(assign)
       {
-         case aoAdd: val1 = val0 + Dynamic(value->runObject(ctx)); break;
+         case aoAdd: val1 = addDynamics(val0, value->runObject(ctx), isKnownNumber(value)); break;
          case aoMult: val1 = val0 * value->runFloat(ctx); break;
          case aoDiv: val1 = val0 / value->runFloat(ctx); break;
          case aoSub: val1 = val0 - value->runFloat(ctx); break;
@@ -7048,7 +7063,10 @@ struct DynamicArrayI : public CppiaDynamicExpr
 
       switch(assign)
       {
-         case aoAdd: func = (void *)dynAdd; type = etObject; break;
+         case aoAdd:
+            func = isKnownNumber(value) ? (void *)dynAdd<true> : (void *)dynAdd<false>;
+            type = etObject;
+            break;
 
          case aoMult: func = (void *)dynMult; type = etFloat; break;
          case aoDiv: func = (void *)dynDiv; type = etFloat; break;
@@ -7219,7 +7237,7 @@ struct ArrayAccessI : public CppiaDynamicExpr
          return before + (crement==coPreInc || crement==coPostInc ? 1 : -1);
       switch(assign)
       {
-         case aoAdd: return before + inValue;
+         case aoAdd: return addDynamics(before, inValue, isKnownNumber(value));
          case aoMult: return before * (Float)inValue;
          case aoDiv: return before / (Float)inValue;
          case aoSub: return before - (Float)inValue;
@@ -9160,26 +9178,30 @@ struct BitShiftL : public BitOpBase
 
 #ifdef CPPIA_JIT
 
+template<bool KNOWN_NUMBER>
 void SLJIT_FUNC dynamicAddStr(hx::Object *inObj1, hx::Object *inObj2, String *outString) {
    TRY_NATIVE
-   JitStore(outString, Dynamic(inObj1) + Dynamic(inObj2));
+   JitStore(outString, addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER));
    CATCH_NATIVE
 }
+template<bool KNOWN_NUMBER>
 void *SLJIT_FUNC dynamicAddObj(hx::Object *inObj1, hx::Object *inObj2) {
    TRY_NATIVE
-   return (Dynamic(inObj1) + Dynamic(inObj2)).mPtr;
+   return addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER).mPtr;
    CATCH_NATIVE
    return 0;
 }
+template<bool KNOWN_NUMBER>
 int SLJIT_FUNC dynamicAddInt(hx::Object *inObj1, hx::Object *inObj2) {
    TRY_NATIVE
-   return Dynamic(inObj1) + Dynamic(inObj2);
+   return addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER);
    CATCH_NATIVE
    return 0;
 }
+template<bool KNOWN_NUMBER>
 void SLJIT_FUNC dynamicAddFloat(hx::Object *inObj1, hx::Object *inObj2, double *outResult) {
    TRY_NATIVE
-   JitStore(outResult, (Dynamic(inObj1) + Dynamic(inObj2)));
+   JitStore(outResult, addDynamics(Dynamic(inObj1), Dynamic(inObj2), KNOWN_NUMBER));
    CATCH_NATIVE
 }
 
@@ -9205,12 +9227,14 @@ struct SpecialAdd : public CppiaExpr
 {
    CppiaExpr *left;
    CppiaExpr *right;
+   bool      knownNumber;
 
    SpecialAdd(const CppiaExpr *inSrc, CppiaExpr *inLeft, CppiaExpr *inRight)
       : CppiaExpr(inSrc)
    {
       left = inLeft;
       right = inRight;
+      knownNumber = isKnownNumber(left) || isKnownNumber(right);
    }
    const char *getName() HXCPP_OVERRIDE { return "SpecialAdd"; }
    void runVoid(CppiaCtx *ctx) HXCPP_OVERRIDE
@@ -9224,7 +9248,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return lval + Dynamic(right->runObject(ctx));
+         return addDynamics(lval, right->runObject(ctx), knownNumber);
       }
       else
       {
@@ -9239,7 +9263,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return (lval + Dynamic(right->runObject(ctx))).mPtr;
+         return addDynamics(lval, right->runObject(ctx), knownNumber).mPtr;
       }
 
       return Dynamic(runString(ctx)).mPtr;
@@ -9250,7 +9274,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return (lval + Dynamic(right->runObject(ctx)))->__ToInt();
+         return addDynamics(lval, right->runObject(ctx), knownNumber)->__ToInt();
       }
 
       left->runVoid(ctx);
@@ -9264,7 +9288,7 @@ struct SpecialAdd : public CppiaExpr
       {
          Dynamic lval = left->runObject(ctx);
          BCR_CHECK;
-         return (lval + Dynamic(right->runObject(ctx)))->__ToDouble();
+         return addDynamics(lval, right->runObject(ctx), knownNumber)->__ToDouble();
       }
 
       left->runVoid(ctx);
@@ -9352,47 +9376,52 @@ struct SpecialAdd : public CppiaExpr
    }
 
    // Dynamic's + on the objects at inLeft and inRight, its result as destType
-   static void genDynamicAdd(CppiaCompiler *compiler, const JitVal &inLeft, const JitVal &inRight,
+   void genDynamicAdd(CppiaCompiler *compiler, const JitVal &inLeft, const JitVal &inRight,
                              const JitVal &inDest, ExprType destType)
    {
+      void *func = 0;
       switch(destType)
       {
          case etString:
+            func = knownNumber ? (void *)dynamicAddStr<true> : (void *)dynamicAddStr<false>;
             if (inDest.offset==0)
             {
-               compiler->callNative((void *)dynamicAddStr, inLeft, inRight, inDest.getReg());
+               compiler->callNative(func, inLeft, inRight, inDest.getReg());
                compiler->checkException();
             }
             else
             {
                compiler->add(sJitTemp2, inDest.getReg(), inDest.offset);
-               compiler->callNative((void *)dynamicAddStr, inLeft, inRight, sJitTemp2);
+               compiler->callNative(func, inLeft, inRight, sJitTemp2);
                compiler->checkException();
             }
             break;
 
          case etObject:
-            compiler->callNative((void *)dynamicAddObj, inLeft, inRight);
+            func = knownNumber ? (void *)dynamicAddObj<true> : (void *)dynamicAddObj<false>;
+            compiler->callNative(func, inLeft, inRight);
             compiler->checkException();
             compiler->move(inDest, sJitReturnReg.as(jtPointer));
             break;
 
          case etInt:
-            compiler->callNative((void *)dynamicAddInt, inLeft, inRight);
+            func = knownNumber ? (void *)dynamicAddInt<true> : (void *)dynamicAddInt<false>;
+            compiler->callNative(func, inLeft, inRight);
             compiler->checkException();
             compiler->move(inDest, sJitReturnReg.as(jtInt));
             break;
 
          case etFloat:
+            func = knownNumber ? (void *)dynamicAddFloat<true> : (void *)dynamicAddFloat<false>;
             if (isMemoryVal(inDest))
             {
-               compiler->callNative((void *)dynamicAddFloat, inLeft, inRight,inDest.as(jtFloat));
+               compiler->callNative(func, inLeft, inRight,inDest.as(jtFloat));
                compiler->checkException();
             }
             else
             {
                JitTemp result(compiler,jtFloat);
-               compiler->callNative((void *)dynamicAddFloat, inLeft, inRight, result);
+               compiler->callNative(func, inLeft, inRight, result);
                compiler->checkException();
                compiler->move(inDest,result);
             }
