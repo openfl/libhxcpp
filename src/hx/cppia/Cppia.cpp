@@ -395,6 +395,13 @@ bool TypeData::isClassOf(Dynamic inInstance)
 }
 
 
+// Whether a safe cast lets the object through. A null fits all but an interface, as in compiled code
+bool TypeData::canCast(hx::Object *inObject)
+{
+   return inObject ? isClassOf(inObject) : !isInterface;
+}
+
+
 
 CppiaExpr *convertToFunction(CppiaExpr *inExpr) { return new ScriptCallable(inExpr); }
 
@@ -1464,7 +1471,7 @@ struct CastExpr : public CppiaDynamicExpr
       hx::Object *obj = value->runObject(ctx);
       if (op==castInstance)
       {
-         if ( !obj || !typeData->isClassOf(obj) )
+         if (!typeData->canCast(obj))
             hx::BadCast();
          return obj;
       }
@@ -1559,7 +1566,7 @@ struct CastExpr : public CppiaDynamicExpr
 
    static hx::Object * SLJIT_FUNC safeCast(hx::Object *obj, TypeData *typeData )
    {
-      if (!obj || !typeData->isClassOf(obj) )
+      if (!typeData->canCast(obj))
       {
          CppiaCtx::getCurrent()->exception = HX_INVALID_CAST.mPtr;
          __hx_stack_set_last_exception();
