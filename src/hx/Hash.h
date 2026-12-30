@@ -495,10 +495,11 @@ struct Hash : public HashBase< typename ELEMENT::Key >
       return IgnoreHash ? keyHash(e.key) : e.getHash();
    }
 
+   // A null key is no object that could die, so its value lives as long as the map
    template<typename T>
    bool TIsWeakRefValid(T &) { return true; }
-   bool TIsWeakRefValid(Dynamic &key) { return IsWeakRefValid(key.mPtr); }
-   bool TIsWeakRefValid(String &key) { return IsWeakRefValid(key.raw_ptr()); }
+   bool TIsWeakRefValid(Dynamic &key) { return !key.mPtr || IsWeakRefValid(key.mPtr); }
+   bool TIsWeakRefValid(String &key) { return !key.raw_ptr() || IsWeakRefValid(key.raw_ptr()); }
 
    // String keys are left to the next pass over the table
    template<typename T>

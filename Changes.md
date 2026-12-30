@@ -12,6 +12,7 @@ libhxcpp 6.2.3 (unreleased)
 * Fixed a cppia script losing what it assigns to a Float local, interpreted, where the value comes to what the local held before and has assigned something else to it on the way: after var x = 1.0; x = (x += 1) - 1 the local held 2, and seed = (seed = seed * 31) % 10 could keep the product. The assignment was left out when it did not change the value from before. This came with 6.0.0, and the JIT was right
 * Fixed a cppia script's safe cast of null to a class, an enum or an array throwing "Invalid Cast", interpreted and under the JIT: cast(null, Sprite) gives null, as in compiled code. A null still fits no interface there, also as in compiled code
 * Fixed two enum values being compared by other rules than the values that they hold: Held(0) and Held(null) for a Held(v:Dynamic) read through a null and ended the program, and Held(0) was equal to Held("true") and Held([1]). An argument is the same where == holds for the two, in ==, Type.enumEq, indexOf and all that compares enum values
+* Fixed a haxe.ds.WeakMap with a value under a null key ending the program at the next collection: map.set(null, value) stored it, and get and exists found it, but the collector asked whether the key was still alive at address 0. A null key is no object that can die, so its value stays until it is removed or the map goes, as in an ObjectMap
 
 libhxcpp 6.2.2
 ------------------------------------------------------------
