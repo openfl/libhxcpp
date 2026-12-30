@@ -234,9 +234,15 @@ CppiaExpr *ScriptCallable::link(CppiaModule &inModule)
    returnType = inModule.types[ returnTypeId ]->expressionType;
    isBoolReturn = inModule.types[ returnTypeId ]->haxeClass==ClassOf<bool>();
    layout.returnType = returnType;
+   layout.returnArray = inModule.types[ returnTypeId ]->arrayType;
 
+   arrayArgs.clear();
    for(int a=0;a<args.size();a++)
+   {
       args[a].link(inModule, hasDefault[a]);
+      if (args[a].type->arrayType!=arrNotArray)
+         arrayArgs.push_back(&args[a]);
+   }
 
    for(int a=0;a<initVals.size();a++)
       if (hasDefault[a])
@@ -751,6 +757,18 @@ static void throwPendingException(CppiaCtx *ctx)
    HX_STACK_DO_THROW(caught);
 }
 
+void ScriptCallable::convertArrayArgs(CppiaCtx *ctx)
+{
+   for(size_t i=0;i<arrayArgs.size();i++)
+   {
+      unsigned char *slot = ctx->frame + arrayArgs[i]->stackPos;
+      hx::Object *given = CppiaCtx::getSlot<hx::Object *>(slot);
+      hx::Object *array = toArrayKind(given, arrayArgs[i]->type->arrayType);
+      if (array!=given)
+         CppiaCtx::setSlot(slot, array);
+   }
+}
+
 // Run the actual function
 void ScriptCallable::runFunction(CppiaCtx *ctx)
 {
@@ -797,6 +815,7 @@ void ScriptCallable::runFunction(CppiaCtx *ctx)
 
       CPPIA_STACK_FRAME(this);
       CPPIA_STACK_LINE(this);
+      convertArrayArgs(ctx);
       body->runVoid(ctx);
    }
 }
@@ -838,6 +857,7 @@ void ScriptCallable::runFunctionClosure(CppiaCtx *ctx)
 
       CPPIA_STACK_FRAME(this);
       CPPIA_STACK_LINE(this);
+      convertArrayArgs(ctx);
       body->runVoid(ctx);
    }
 }
@@ -956,6 +976,9 @@ void ScriptCallable::genPass(CppiaCompiler *compiler, bool inMeasure)
       #endif
    }
    #endif
+
+   for(size_t i=0;i<arrayArgs.size();i++)
+      genToArrayKind(compiler, JitFramePos(arrayArgs[i]->stackPos,jtPointer), arrayArgs[i]->type->arrayType);
 
    body->genCode(compiler);
 

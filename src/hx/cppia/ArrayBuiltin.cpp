@@ -68,19 +68,52 @@ int gArrayArgCount[] =
 };
 
 
+template<typename ELEM> static void *vtableOf() { return *(void **)Array_obj<ELEM>::__new(0,0).mPtr; }
+
+void *getArrayVTable(ArrayType inType)
+{
+   // In the order of ArrayType
+   static void * const vtables[] = {
+      0,
+      vtableOf<bool>(),
+      vtableOf<int>(),
+      vtableOf<Float>(),
+      vtableOf<float>(),
+      vtableOf<unsigned char>(),
+      vtableOf<String>(),
+      vtableOf<Dynamic>(),
+      *(void **)cpp::VirtualArray_obj::__new(0,0).mPtr,
+   };
+   return vtables[inType];
+}
+
+hx::Object *toArrayKind(hx::Object *inObject, ArrayType inType)
+{
+   if (!inObject || inType==arrNotArray || *(void **)inObject==getArrayVTable(inType) || inObject->__GetType()!=vtArray)
+      return inObject;
+   if (inType==arrAny)
+      return cpp::VirtualArray(Dynamic(inObject)).mPtr;
+   // A script has no type for a host's array of Int64s, and calls it one of objects
+   if (inType==arrObject && dynamic_cast<Array_obj<cpp::Int64> *>(inObject))
+      return inObject;
+   return DynamicToArrayType(inObject, inType);
+}
+
+
 // ArrayBuiltinBase
-ArrayBuiltinBase::ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions)
+ArrayBuiltinBase::ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, ArrayType inType)
    : CppiaExpr(inSrc)
 {
    thisExpr = inThisExpr;
    args.swap(ioExpressions);
+   arrayType = inType;
 }
 const char *ArrayBuiltinBase::getName() { return "ArrayBuiltinBase"; }
 
 
 CppiaExpr *ArrayBuiltinBase::link(CppiaModule &inData)
 {
-   thisExpr = thisExpr->link(inData);
+   thisExpr = toArrayOf(thisExpr->link(inData), arrayType);
    for(int a=0;a<args.size();a++)
       args[a] = args[a]->link(inData);
    return this;
@@ -136,11 +169,19 @@ static void SLJIT_FUNC array_blit(JitMultiArg *inArgs)
 
 
 
+template<typename ELEM> struct ArrayTypeOf { enum { value = arrObject }; };
+template<> struct ArrayTypeOf<bool> { enum { value = arrBool }; };
+template<> struct ArrayTypeOf<unsigned char> { enum { value = arrUnsignedChar }; };
+template<> struct ArrayTypeOf<int> { enum { value = arrInt }; };
+template<> struct ArrayTypeOf<Float> { enum { value = arrFloat }; };
+template<> struct ArrayTypeOf<float> { enum { value = arrFloat32 }; };
+template<> struct ArrayTypeOf<String> { enum { value = arrString }; };
+
 template<typename ELEM, typename FUNC>
 struct ArraySetter : public ArrayBuiltinBase
 {
    ArraySetter(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions)
-      : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions)
+      : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions,(ArrayType)ArrayTypeOf<ELEM>::value)
    {
    }
    const char *getName() HXCPP_OVERRIDE { return "ArraySetter"; }
@@ -524,9 +565,23 @@ struct ArrayBuiltin : public ArrayBuiltinBase
    bool unsafe;
 
    ArrayBuiltin(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, bool inUnsafe)
-      : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions)
+      : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions,(ArrayType)ArrayTypeOf<ELEM>::value)
    {
       unsafe = inUnsafe;
+   }
+   CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
+   {
+      ArrayBuiltinBase::link(inModule);
+      if (FUNC==afConcat)
+         args[0] = toArrayOf(args[0], arrayType);
+      else if (FUNC==afBlit)
+         args[1] = toArrayOf(args[1], arrayType);
+      return this;
+   }
+   ArrayType getArrayType() HXCPP_OVERRIDE
+   {
+      return FUNC==afConcat || FUNC==afCopy || FUNC==afSlice || FUNC==afSplice || FUNC==afFilter ?
+         arrayType : arrNotArray;
    }
    const char *getName() HXCPP_OVERRIDE { return gArrayFuncNames[FUNC]; }
 

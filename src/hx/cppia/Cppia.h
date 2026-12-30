@@ -227,6 +227,8 @@ struct CppiaExpr : public CppiaOwned<CppiaExpr>
 
 
    virtual ExprType    getType() { return etObject; }
+   // The kind of array this always gives, null apart, or arrNotArray where that is not known
+   virtual ArrayType   getArrayType() { return arrNotArray; }
 
    virtual int         runInt(CppiaCtx *ctx)    { return hx::DoubleToInt(runFloat(ctx)); }
    virtual Float       runFloat(CppiaCtx *ctx) { return 0.0; }
@@ -271,12 +273,35 @@ struct CppiaDynamicExpr : public CppiaExpr
 };
 
 
+// A script names the kind of array it works with where it uses one, and what it finds can be
+//  an array of another kind: an Array<Array<Int>> holds its arrays as objects, so rows[0] gives
+//  the array of Ints in it whether the script's type for it is Array<Int> or Array<Dynamic>, and
+//  a value from a Dynamic, or from a type parameter's Array<T>, can be any array. Haxe writes no
+//  cast there. Generated C++ has the type of every variable, and makes such an array the kind it
+//  wants as it stores or uses it: a VirtualArray over the same elements for an Array<Dynamic>, and
+//  what the array holds converted for any other kind. So does what follows
+
+// The vtable of the arrays of inType, which tells them from every other object
+void *getArrayVTable(ArrayType inType);
+// inObject as an array of inType, as generated C++ converts it. Any object but an array as it is
+hx::Object *toArrayKind(hx::Object *inObject, ArrayType inType);
+// An expression that gives what inValue, which is linked, does, as an array of inType: inValue
+//  itself where it always gives one, or for arrNotArray
+CppiaExpr *toArrayOf(CppiaExpr *inValue, ArrayType inType);
+#ifdef CPPIA_JIT
+// Makes the object in ioSlot, which is in memory, an array of inType
+void genToArrayKind(CppiaCompiler *compiler, const JitVal &ioSlot, ArrayType inType);
+#endif
+
+
 struct ArrayBuiltinBase : public CppiaExpr
 {
    CppiaExpr *thisExpr;
    Expressions args;
 
-   ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions);
+   ArrayType arrayType;
+
+   ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, ArrayType inType);
    const char *getName() HXCPP_OVERRIDE;
    CppiaExpr *link(CppiaModule &inData) HXCPP_OVERRIDE;
 };
@@ -311,6 +336,8 @@ struct ScriptCallable : public CppiaDynamicExpr
    bool hasDefaults;
 
    std::vector<CppiaStackVar> args;
+   // The arguments that are arrays, which a call can give an array of another kind
+   std::vector<CppiaStackVar *> arrayArgs;
    std::vector<bool>          hasDefault;
    std::vector<CppiaConst>    initVals;
    CppiaExpr *body;
@@ -474,6 +501,7 @@ struct ScriptCallable : public CppiaDynamicExpr
 
 
    // Run the actual function
+   void convertArrayArgs(CppiaCtx *ctx);
    void runFunction(CppiaCtx *ctx);
    void runFunctionClosure(CppiaCtx *ctx);
    void addStackVarsSpace(CppiaCtx *ctx);
@@ -492,7 +520,7 @@ void applyCallTypes(CppiaModule &inModule);
 //  literal that function, once the module is linked and every write is known
 void resolveLocalCalls(CppiaModule &inModule);
 CppiaExpr *createStaticAccess(CppiaExpr *inSrc, ExprType inType, void *inPtr);
-CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr);
+CppiaExpr *createStaticAccess(CppiaExpr *inSrc, FieldStorage inType, void *inPtr, ArrayType inArrayType=arrNotArray);
 hx::Object * CPPIA_CALL createClosure(CppiaCtx *ctx, ScriptCallable *inFunction);
 hx::Object *createMemberClosure(hx::Object *, ScriptCallable *inFunction);
 ScriptCallable *getClosureFunction(hx::Object *inObj);
@@ -645,6 +673,7 @@ struct StackLayout
    std::vector<CppiaStackVar *>  captureVars;
    StackLayout                   *parent;
    ExprType                      returnType;
+   ArrayType                     returnArray;
    int                           captureSize;
    int                           size;
 
