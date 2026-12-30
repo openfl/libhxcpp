@@ -173,6 +173,18 @@ void ArrayBuiltinBase::genArrayCheck(CppiaCompiler *compiler, const JitVal &inAr
 }
 #endif
 
+hx::Object *toArrayKind(hx::Object *inObject, ArrayType inType)
+{
+   if (!inObject || inType==arrNotArray || *(void **)inObject==getArrayVTable(inType) || inObject->__GetType()!=vtArray)
+      return inObject;
+   if (inType==arrAny)
+      return cpp::VirtualArray(Dynamic(inObject)).mPtr;
+   // A script has no type for a host's array of Int64s, and calls it one of objects
+   if (inType==arrObject && dynamic_cast<Array_obj<cpp::Int64> *>(inObject))
+      return inObject;
+   return DynamicToArrayType(inObject, inType);
+}
+
 
 // ArrayBuiltinBase
 ArrayBuiltinBase::ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expressions &ioExpressions, ArrayType inType)
@@ -188,7 +200,7 @@ const char *ArrayBuiltinBase::getName() { return "ArrayBuiltinBase"; }
 
 CppiaExpr *ArrayBuiltinBase::link(CppiaModule &inData)
 {
-   thisExpr = thisExpr->link(inData);
+   thisExpr = toArrayOf(thisExpr->link(inData), arrayType);
    for(int a=0;a<args.size();a++)
       args[a] = args[a]->link(inData);
    return this;
@@ -566,7 +578,7 @@ struct ArraySetter : public ArrayBuiltinBase
 
          if (destType!=etVoid && destType!=etNull)
          {
-            compiler->convert( value, rightHandType, inDest, destType );
+            compiler->convert( value, rightHandType, inDest, destType, isBoolInt() );
          }
       }
       else
@@ -654,6 +666,20 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       : ArrayBuiltinBase(inSrc,inThisExpr,ioExpressions,(ArrayType)ArrayTypeOf<ELEM>::value)
    {
       unsafe = inUnsafe;
+   }
+   CppiaExpr *link(CppiaModule &inModule) HXCPP_OVERRIDE
+   {
+      ArrayBuiltinBase::link(inModule);
+      if (FUNC==afConcat)
+         args[0] = toArrayOf(args[0], arrayType);
+      else if (FUNC==afBlit)
+         args[1] = toArrayOf(args[1], arrayType);
+      return this;
+   }
+   ArrayType getArrayType() HXCPP_OVERRIDE
+   {
+      return FUNC==afConcat || FUNC==afCopy || FUNC==afSlice || FUNC==afSplice || FUNC==afFilter ?
+         arrayType : arrNotArray;
    }
    const char *getName() HXCPP_OVERRIDE { return gArrayFuncNames[FUNC]; }
 

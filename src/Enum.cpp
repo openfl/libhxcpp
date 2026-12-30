@@ -49,6 +49,20 @@ DynamicArray EnumBase_obj::_hx_getParameters()
    return result;
 }
 
+// Whether == holds for them, as it does for the same two values outside an enum
+static inline bool sameArgument(const cpp::Variant &a, const cpp::Variant &b)
+{
+   if (a.type==b.type)
+      switch(a.type)
+      {
+         case cpp::Variant::typeInt: return a.valInt==b.valInt;
+         case cpp::Variant::typeDouble: return a.valDouble==b.valDouble;
+         case cpp::Variant::typeBool: return a.valBool==b.valBool;
+         default: ;
+      }
+   return hx::IsEq(a, b);
+}
+
 int EnumBase_obj::__Compare(const hx::Object *inRHS) const
 {
    if (inRHS->__GetType()!=vtEnum) return -1;
@@ -61,7 +75,7 @@ int EnumBase_obj::__Compare(const hx::Object *inRHS) const
    const cpp::Variant *f0 = _hx_getFixed();
    const cpp::Variant *f1 = rhs->_hx_getFixed();
    for(int i=0;i<mFixedFields;i++)
-      if ( f0[i] != f1[i])
+      if (!sameArgument(f0[i], f1[i]))
          return -1;
 
    return 0;
@@ -80,7 +94,7 @@ bool __hxcpp_enum_eq( ::hx::EnumBase a, ::hx::EnumBase b)
    cpp::Variant *fa = a->_hx_getFixed();
    cpp::Variant *fb = b->_hx_getFixed();
    for(int i=0;i<n;i++)
-      if ( fa[i]!=fb[i] )
+      if (!sameArgument(fa[i], fb[i]))
          return false;
    return true;
 }

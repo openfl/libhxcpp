@@ -1,0 +1,410 @@
+interpreted
+Int
+  read: 4
+  length: 2
+  variable: 2 3
+  loop: 3 2
+  loop in it: 3/4
+  assigned: 2 4
+  argument: 2
+  argument of a method: 2
+  argument of a closure: 4
+  argument of a constructor: 2
+  argument of the host: 3
+  returned: 4
+  field: 2 4
+  static: 2 4
+  field of the host: 2 3/4, null, null
+  static of the host: 2 3/4
+  either: 4
+  chosen: 3
+  popped: 2 3 4
+  shifted: 4
+  from an enum: 2 4
+  from a map: 2 4
+  from a map as it is: 4 2
+  three deep: 4 2
+  three deep, read: 4 6 2
+  methods: 3/4 1 2 1 4 2
+  the same: true false
+  grown: 3 3 3
+  written: 4 4
+  as text: [4,4,3] [4,4,3]
+Float
+  read: 2.5
+  length: 2
+  variable: 2 1.5
+  loop: 1.5 2
+  loop in it: 1.5/2.5
+  assigned: 2 2.5
+  argument: 2
+  argument of a method: 2
+  argument of a closure: 2.5
+  argument of a constructor: 2
+  argument of the host: 1.5
+  returned: 2.5
+  field: 2 2.5
+  static: 2 2.5
+  field of the host: 2 1.5/2.5, null, null
+  static of the host: 2 1.5/2.5
+  either: 2.5
+  chosen: 1.5
+  popped: 2 1.5 4
+  shifted: 2.5
+  from an enum: 2 2.5
+  from a map: 2 2.5
+  from a map as it is: 2.5 2
+  three deep: 2.5 2
+  three deep, read: 2.5 6 2
+  methods: 1.5/2.5 1 2 1 4 2
+  the same: true false
+  grown: 3 3 1.5
+  written: 2.5 2.5
+  as text: [2.5,2.5,1.5] [2.5,2.5,1.5]
+String
+  read: b
+  length: 2
+  variable: 2 a
+  loop: a 2
+  loop in it: a/b
+  assigned: 2 b
+  argument: 2
+  argument of a method: 2
+  argument of a closure: b
+  argument of a constructor: 2
+  argument of the host: a
+  returned: b
+  field: 2 b
+  static: 2 b
+  field of the host: 2 a/b, null, null
+  static of the host: 2 a/b
+  either: b
+  chosen: a
+  popped: 2 a 4
+  shifted: b
+  from an enum: 2 b
+  from a map: 2 b
+  from a map as it is: b 2
+  three deep: b 2
+  three deep, read: b 6 2
+  methods: a/b 1 2 1 4 2
+  the same: true false
+  grown: 3 3 a
+  written: b b
+  as text: [b,b,a] [b,b,a]
+Bool
+  read: false
+  length: 2
+  variable: 2 true
+  loop: true 2
+  loop in it: true/false
+  assigned: 2 false
+  argument: 2
+  argument of a method: 2
+  argument of a closure: false
+  argument of a constructor: 2
+  argument of the host: true
+  returned: false
+  field: 2 false
+  static: 2 false
+  field of the host: 2 true/false, null, null
+  static of the host: 2 true/false
+  either: false
+  chosen: true
+  popped: 2 true 4
+  shifted: false
+  from an enum: 2 false
+  from a map: 2 false
+  from a map as it is: false 2
+  three deep: false 2
+  three deep, read: false 6 2
+  methods: true/false 1 2 1 4 2
+  the same: true false
+  grown: 3 3 true
+  written: false false
+  as text: [false,false,true] [false,false,true]
+mixed
+  read: x
+  length: 2
+  variable: 2 1
+  loop: 1 2
+  loop in it: 1/x
+  assigned: 2 x
+  argument: 2
+  argument of a method: 2
+  argument of a closure: x
+  argument of a constructor: 2
+  argument of the host: 1
+  returned: x
+  field: 2 x
+  static: 2 x
+  field of the host: 2 1/x, null, null
+  static of the host: 2 1/x
+  either: x
+  chosen: 1
+  popped: 2 1 4
+  shifted: x
+  from an enum: 2 x
+  from a map: 2 x
+  from a map as it is: x 2
+  three deep: x 2
+  three deep, read: x 6 2
+  methods: 1/x 1 2 1 4 2
+  the same: true false
+  grown: 3 3 1
+  written: x x
+  as text: [x,x,1] [x,x,1]
+objects
+  read: item2
+  length: 2
+  variable: 2 item1
+  loop: item1 2
+  loop in it: item1/item2
+  assigned: 2 item2
+  argument: 2
+  argument of a method: 2
+  argument of a closure: item2
+  argument of a constructor: 2
+  argument of the host: item1
+  returned: item2
+  field: 2 item2
+  static: 2 item2
+  field of the host: 2 item1/item2, null, null
+  static of the host: 2 item1/item2
+  either: item2
+  chosen: item1
+  popped: 2 item1 4
+  shifted: item2
+  from an enum: 2 item2
+  from a map: 2 item2
+  from a map as it is: item2 2
+  three deep: item2 2
+  three deep, read: item2 6 2
+  methods: item1/item2 1 2 1 4 2
+  the same: true false
+  grown: 3 3 item1
+  written: item2 item2
+  as text: [item2,item2,item1] [item2,item2,item1]
+arrays of one type
+  read: 12
+  sum: 3,7,11
+  sum by the host: 14
+  null: true
+  past the end: true
+  written: 9,8 9,8
+  grown: 3 3
+  replaced: 3 8 2
+  field: 24 3
+  field of the host: null, 3 9/8/7, 4 9/8/7;8/8/8;5/6;null
+  from an enum: 12
+  floats: 2.5 0.5 2 0.5
+  texts: b!ab1
+  flags: true
+  objects: 7 4 2
+  sorted: 1/9 2/2 3/1
+  filtered: 3 a
+jit
+Int
+  read: 4
+  length: 2
+  variable: 2 3
+  loop: 3 2
+  loop in it: 3/4
+  assigned: 2 4
+  argument: 2
+  argument of a method: 2
+  argument of a closure: 4
+  argument of a constructor: 2
+  argument of the host: 3
+  returned: 4
+  field: 2 4
+  static: 2 4
+  field of the host: 2 3/4, null, null
+  static of the host: 2 3/4
+  either: 4
+  chosen: 3
+  popped: 2 3 4
+  shifted: 4
+  from an enum: 2 4
+  from a map: 2 4
+  from a map as it is: 4 2
+  three deep: 4 2
+  three deep, read: 4 6 2
+  methods: 3/4 1 2 1 4 2
+  the same: true false
+  grown: 3 3 3
+  written: 4 4
+  as text: [4,4,3] [4,4,3]
+Float
+  read: 2.5
+  length: 2
+  variable: 2 1.5
+  loop: 1.5 2
+  loop in it: 1.5/2.5
+  assigned: 2 2.5
+  argument: 2
+  argument of a method: 2
+  argument of a closure: 2.5
+  argument of a constructor: 2
+  argument of the host: 1.5
+  returned: 2.5
+  field: 2 2.5
+  static: 2 2.5
+  field of the host: 2 1.5/2.5, null, null
+  static of the host: 2 1.5/2.5
+  either: 2.5
+  chosen: 1.5
+  popped: 2 1.5 4
+  shifted: 2.5
+  from an enum: 2 2.5
+  from a map: 2 2.5
+  from a map as it is: 2.5 2
+  three deep: 2.5 2
+  three deep, read: 2.5 6 2
+  methods: 1.5/2.5 1 2 1 4 2
+  the same: true false
+  grown: 3 3 1.5
+  written: 2.5 2.5
+  as text: [2.5,2.5,1.5] [2.5,2.5,1.5]
+String
+  read: b
+  length: 2
+  variable: 2 a
+  loop: a 2
+  loop in it: a/b
+  assigned: 2 b
+  argument: 2
+  argument of a method: 2
+  argument of a closure: b
+  argument of a constructor: 2
+  argument of the host: a
+  returned: b
+  field: 2 b
+  static: 2 b
+  field of the host: 2 a/b, null, null
+  static of the host: 2 a/b
+  either: b
+  chosen: a
+  popped: 2 a 4
+  shifted: b
+  from an enum: 2 b
+  from a map: 2 b
+  from a map as it is: b 2
+  three deep: b 2
+  three deep, read: b 6 2
+  methods: a/b 1 2 1 4 2
+  the same: true false
+  grown: 3 3 a
+  written: b b
+  as text: [b,b,a] [b,b,a]
+Bool
+  read: false
+  length: 2
+  variable: 2 true
+  loop: true 2
+  loop in it: true/false
+  assigned: 2 false
+  argument: 2
+  argument of a method: 2
+  argument of a closure: false
+  argument of a constructor: 2
+  argument of the host: true
+  returned: false
+  field: 2 false
+  static: 2 false
+  field of the host: 2 true/false, null, null
+  static of the host: 2 true/false
+  either: false
+  chosen: true
+  popped: 2 true 4
+  shifted: false
+  from an enum: 2 false
+  from a map: 2 false
+  from a map as it is: false 2
+  three deep: false 2
+  three deep, read: false 6 2
+  methods: true/false 1 2 1 4 2
+  the same: true false
+  grown: 3 3 true
+  written: false false
+  as text: [false,false,true] [false,false,true]
+mixed
+  read: x
+  length: 2
+  variable: 2 1
+  loop: 1 2
+  loop in it: 1/x
+  assigned: 2 x
+  argument: 2
+  argument of a method: 2
+  argument of a closure: x
+  argument of a constructor: 2
+  argument of the host: 1
+  returned: x
+  field: 2 x
+  static: 2 x
+  field of the host: 2 1/x, null, null
+  static of the host: 2 1/x
+  either: x
+  chosen: 1
+  popped: 2 1 4
+  shifted: x
+  from an enum: 2 x
+  from a map: 2 x
+  from a map as it is: x 2
+  three deep: x 2
+  three deep, read: x 6 2
+  methods: 1/x 1 2 1 4 2
+  the same: true false
+  grown: 3 3 1
+  written: x x
+  as text: [x,x,1] [x,x,1]
+objects
+  read: item2
+  length: 2
+  variable: 2 item1
+  loop: item1 2
+  loop in it: item1/item2
+  assigned: 2 item2
+  argument: 2
+  argument of a method: 2
+  argument of a closure: item2
+  argument of a constructor: 2
+  argument of the host: item1
+  returned: item2
+  field: 2 item2
+  static: 2 item2
+  field of the host: 2 item1/item2, null, null
+  static of the host: 2 item1/item2
+  either: item2
+  chosen: item1
+  popped: 2 item1 4
+  shifted: item2
+  from an enum: 2 item2
+  from a map: 2 item2
+  from a map as it is: item2 2
+  three deep: item2 2
+  three deep, read: item2 6 2
+  methods: item1/item2 1 2 1 4 2
+  the same: true false
+  grown: 3 3 item1
+  written: item2 item2
+  as text: [item2,item2,item1] [item2,item2,item1]
+arrays of one type
+  read: 12
+  sum: 3,7,11
+  sum by the host: 14
+  null: true
+  past the end: true
+  written: 9,8 9,8
+  grown: 3 3
+  replaced: 3 8 2
+  field: 24 3
+  field of the host: null, 3 9/8/7, 4 9/8/7;8/8/8;5/6;null
+  from an enum: 12
+  floats: 2.5 0.5 2 0.5
+  texts: b!ab1
+  flags: true
+  objects: 7 4 2
+  sorted: 1/9 2/2 3/1
+  filtered: 3 a

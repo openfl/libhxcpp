@@ -35,7 +35,9 @@ class Main {
 		var start:Float = Incremental.getStats().cycles;
 		var oldest = 0;
 		var cycles = 0.0;
-		while (cycles < 40 && kept.length < 900000) {
+		// A mark id takes 16 cycles to come round, and a heap can reach this size in
+		// fewer, as it did in 14 on a 32 bit CI runner.
+		while (cycles < 40 && (kept.length < 900000 || cycles < 16)) {
 			churn(400000, 6);
 			var age:Int = untyped __cpp__("__hxcpp_gc_incremental_test(10, nullptr)");
 			if (age > oldest)

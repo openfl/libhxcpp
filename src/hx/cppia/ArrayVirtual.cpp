@@ -221,19 +221,20 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
    const char *getName() HXCPP_OVERRIDE { return gArrayFuncNames[FUNC]; }
 
    // a[i] op= val and ++ and --, for the interpreter and the JIT alike
-   static Dynamic applyAssign(Dynamic orig, Dynamic val)
+   static Dynamic applyAssign(Dynamic orig, Dynamic val, bool inKnownNumber)
    {
       switch(OP)
       {
-         case aoAdd: return orig + val;
+         case aoAdd: return addDynamics(orig, val, inKnownNumber);
          case aoMult: return orig * val;
          case aoDiv: return orig / val;
          case aoSub: return orig - val;
-         case aoAnd: return orig->__ToInt() & val->__ToInt();
-         case aoOr: return orig->__ToInt() | val->__ToInt();
-         case aoXOr: return orig->__ToInt() ^ val->__ToInt();
-         case aoShl: return orig->__ToInt() << val->__ToInt();
-         case aoShr: return orig->__ToInt() >> val->__ToInt();
+         // A null counts as 0, as in compiled code
+         case aoAnd: return (int)orig & (int)val;
+         case aoOr: return (int)orig | (int)val;
+         case aoXOr: return (int)orig ^ (int)val;
+         case aoShl: return (int)orig << (int)val;
+         case aoShr: return (int)orig >> (int)val;
          case aoUShr: return hx::UShr(orig,val);
          case aoMod: return orig % val;
          default: return val;
@@ -388,12 +389,12 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
             return thisVal->__SetItem(i, val).mPtr;
          }
 
+         // Null for an item that is null or past the end, which is not an error
          Dynamic orig = thisVal->__GetItem(i);
-         CPPIA_CHECK(orig.mPtr);
 
          Dynamic val = args[1]->runObject(ctx);
          BCR_CHECK;
-         val = applyAssign(orig, val);
+         val = applyAssign(orig, val, isKnownNumber(args[1]));
          return thisVal->__SetItem(i,val).mPtr;
       }
       if (FUNC==af__crement)
@@ -708,13 +709,12 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
    // Compound assignment, ++ and --, insert and toString, which the JIT did
    //  not compile: a[i] op= val stored val alone, and the others did nothing
    //  (libhxcpp #468). They work as the interpreter does
+   template<bool KNOWN_NUMBER>
    static hx::Object * SLJIT_FUNC runAssign(ArrayAnyImpl *inArray, int inIndex, hx::Object *inValue)
    {
       TRY_NATIVE
       Dynamic orig = inArray->__GetItem(inIndex);
-      if (!orig.mPtr)
-         NullReference("Object", false);
-      return inArray->__SetItem(inIndex, applyAssign(orig, Dynamic(inValue))).mPtr;
+      return inArray->__SetItem(inIndex, applyAssign(orig, Dynamic(inValue), KNOWN_NUMBER)).mPtr;
       CATCH_NATIVE
       return 0;
    }
@@ -911,7 +911,8 @@ struct ArrayBuiltinAny : public ArrayBuiltinBase
                if (OP!=aoSet)
                {
                   args[1]->genCode(compiler, sJitArg2.as(jtPointer), etObject);
-                  compiler->callNative( (void *)runAssign, thisVal, index, sJitArg2.as(jtPointer));
+                  void *func = isKnownNumber(args[1]) ? (void *)runAssign<true> : (void *)runAssign<false>;
+                  compiler->callNative( func, thisVal, index, sJitArg2.as(jtPointer));
                   compiler->checkException();
                   compiler->convertReturnReg(etObject, inDest, destType);
                   break;

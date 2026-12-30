@@ -311,8 +311,8 @@ struct CppiaEnumConstructor : public CppiaOwned<CppiaEnumConstructor>
       compiler->callNative( (void *)rememberIfPromoted, result );
       #endif
 
-      if (destType==etObject)
-         compiler->move(inDest, sJitReturnReg.as(jtPointer));
+      // Or as the String, Float or Int that is wanted
+      compiler->convertReturnReg(etObject, inDest, destType);
    }
    #endif
 
@@ -490,6 +490,12 @@ struct EnumField : public CppiaDynamicExpr
       {
          if (destType==etObject)
             genLoadHeldObject(compiler, inDest, getValueHolder());
+         else if (destType!=etVoid && destType!=etNull)
+         {
+            // The String, Float or Int that is wanted
+            genLoadHeldObject(compiler, sJitReturnReg.as(jtPointer), getValueHolder());
+            compiler->convertReturnReg(etObject, inDest, destType);
+         }
       }
       else if (value)
       {

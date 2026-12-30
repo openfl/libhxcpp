@@ -1,0 +1,26 @@
+null class: null
+null subclass: null
+null enum: null
+null array: null
+null bytes: null
+null map: null
+no legs: 0
+bird: 4
+bird named: animal
+wrong class: refused
+wrong subclass: refused
+wrong enum: refused
+wrong bytes: refused
+null class: null
+null subclass: null
+null enum: null
+null array: null
+null bytes: null
+null map: null
+no legs: 0
+bird: 4
+bird named: animal
+wrong class: refused
+wrong subclass: refused
+wrong enum: refused
+wrong bytes: refused

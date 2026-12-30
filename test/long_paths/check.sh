@@ -20,7 +20,7 @@ if ! haxelib run hxcpp Build.xml; then
 elif [ "$(out/longname | tr -d '\r')" != 42 ]; then
    fail "the program did not print 42"
 fi
-for obj in $(find obj -name '*TimerTable*' -type f); do
+for obj in $(find obj -name '*TimerTable*' -type f ! -name '*.in'); do
    name=$(basename "$obj")
    name=${name%.*}
    # 8 hex digits and an underscore come before the kept name

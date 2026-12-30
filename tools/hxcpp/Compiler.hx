@@ -62,6 +62,9 @@ class Compiler
    public var mPCH:String;
    // Whether the last precompile built the header rather than reusing it
    public var mPCHRebuilt:Bool = false;
+   // What the last one built outside the cache includes, when the compiler
+   //  says
+   var mPchIncludes:Array<String>;
 
    public var mRcExe:String;
    public var mRcExt:String;
@@ -293,6 +296,151 @@ class Compiler
       return args;
    }
 
+   // What an object outside the cache is compiled with, for its record
+   public function getCommand(inFile:File):Array<String>
+   {
+      return [ getExe(inFile) + " " + mCompilerVersionString ].concat(getArgs(inFile));
+   }
+
+   function getExe(inFile:File):String
+   {
+      if (inFile.isAsm())
+         return inFile.getAsmExe(mAsmExe);
+      if (inFile.isNvcc())
+         return BuildTool.getNvcc();
+      return mRcExe!=null && inFile.isResource() ? mRcExe : mExe;
+   }
+
+   // Whether the compiler can write down which headers inFile includes
+   public function saysIncludes(inFile:File):Bool
+   {
+      return getIncludesArgs(inFile, "")!=null;
+   }
+
+   // What has the compiler write the headers inFile includes to inOutput.
+   //  Null for one that cannot, and for a file whose own flags ask for them
+   function getIncludesArgs(inFile:File, inOutput:String):Array<String>
+   {
+      if (inFile.isNvcc() || inFile.isAsm() || (mRcExe!=null && inFile.isResource()))
+         return null;
+      return getGroupIncludesArgs(inFile.mCompilerFlags.concat(inFile.mGroup.mCompilerFlags), inOutput);
+   }
+
+   function getGroupIncludesArgs(inFlags:Array<String>, inOutput:String):Array<String>
+   {
+      if (BuildTool.isMsvc() && !BuildTool.isMsvcLlvm())
+      {
+         // From Visual Studio 2019 16.7
+         var version = ~/\b([0-9]+)\.([0-9]+)\.[0-9]+/;
+         if (mCompilerVersionString==null || !version.match(mCompilerVersionString))
+            return null;
+         var major = Std.parseInt(version.matched(1));
+         if (major<19 || (major==19 && Std.parseInt(version.matched(2))<27))
+            return null;
+         return [ "-sourceDependencies", inOutput ];
+      }
+      for(flag in inFlags)
+         if (~/^-M[DFGMPQT]*$/.match(flag))
+            return null;
+      var args = [ "-MD", "-MF", inOutput, "-MT", "o" ];
+      return BuildTool.isMsvc() ? [ for(arg in args) "-clang:" + arg ] : args;
+   }
+
+   // The files in the list the compiler wrote to inName, but for what the
+   //  build makes on the way. Null when there is none, or it names a file
+   //  that is not found by its name, as one with letters of another code page
+   function readIncludes(inName:String, inSkip:String):Array<String>
+   {
+      var includes = new Array<String>();
+      try
+      {
+         if (!FileSystem.exists(inName))
+            return null;
+         var content = sys.io.File.getContent(inName);
+         FileSystem.deleteFile(inName);
+         var paths = content.startsWith("{") ? readJsonIncludes(content) : readMakeIncludes(content);
+         var skip = inSkip==null ? null : Path.normalize(inSkip);
+         // A precompiled header is made again whenever something is compiled,
+         //  from headers that are named too. The others are made by an #import
+         var made = ~/\.(gch|pch|tlh|tli)$/i;
+         for(path in paths)
+         {
+            if (made.match(path) || (skip!=null && Path.normalize(path)==skip))
+               continue;
+            if (!ObjRecord.canRead(path))
+               return null;
+            includes.push(path);
+         }
+      }
+      catch(e:Dynamic)
+      {
+         return null;
+      }
+      return includes;
+   }
+
+   // Cl.exe's: ... "Includes": [ "c:\\one.h", "c:\\two.h" ], ...
+   static function readJsonIncludes(inContent:String):Array<String>
+   {
+      var paths = new Array<String>();
+      var start = inContent.indexOf('"Includes"');
+      if (start<0)
+         return paths;
+      var parts = inContent.substr(inContent.indexOf("[",start)).split('"');
+      var i = 1;
+      // Between two names there is a comma, and after the last one a bracket
+      while(i<parts.length && parts[i-1].indexOf("]")<0)
+      {
+         paths.push(parts[i].split("\\\\").join("/"));
+         i += 2;
+      }
+      return paths;
+   }
+
+   // The rule gcc and clang write for make: o: one.cpp one.h \ two.h
+   static function readMakeIncludes(inContent:String):Array<String>
+   {
+      var paths = new Array<String>();
+      var path = new StringBuf();
+      var length = 0;
+      var add = function(inPart:String) { path.add(inPart); length += inPart.length; };
+      var end = function()
+      {
+         if (length>0)
+            paths.push(path.toString());
+         path = new StringBuf();
+         length = 0;
+      };
+      // Each part but the first follows a backslash, which escapes a space, a
+      //  # or the end of a line, and stands for itself before anything else
+      var parts = inContent.substr(inContent.indexOf(":")+1).split("\r").join("").split("\\");
+      for(i in 0...parts.length)
+      {
+         var part = parts[i];
+         if (i>0)
+         {
+            var next = part.charAt(0);
+            if (next==" " || next=="#")
+            {
+               add(next);
+               part = part.substr(1);
+            }
+            else if (next!="\n")
+               add("\\");
+         }
+         var words = part.split("\n").join(" ").split("$$").join("$").split(" ");
+         for(w in 0...words.length)
+         {
+            if (w>0)
+               end();
+            if (words[w]!="")
+               add(words[w]);
+         }
+      }
+      end();
+      return paths;
+   }
+
    // Whether inFile is compiled with its group's precompiled header
    function usesPch(inFile:File)
    {
@@ -437,10 +585,13 @@ class Compiler
       var found = false;
       var cacheName:String = null;
       // An object outside the cache is named for its source alone, so it
-      //  keeps a record of the inputs with its time (SameSecond)
+      //  keeps a record of what it is compiled from (ObjRecord)
       var recorded = !objInCache(inFile);
-      if (recorded)
-         SameSecond.forgetObjRecord(obj_name);
+      var command = recorded ? getCommand(inFile) : null;
+      var started = recorded ? ObjRecord.start(obj_name) : 0;
+      // One name for each thread, shorter than an object's
+      var includes = mObjDir + "/includes" + (inTid<0 ? 0 : inTid);
+      var includesArgs = recorded ? getIncludesArgs(inFile, includes) : null;
       if (mCompilerVersion!=null && inFile.mGroup.isCached())
       {
          cacheName = getHashedName(inFile, args);
@@ -456,7 +607,7 @@ class Compiler
             if (!useCacheInPlace)
             {
                sys.io.File.copy(cacheName, obj_name);
-               SameSecond.writeObjRecord(obj_name, inFile.getInputs());
+               writeRecord(inFile, obj_name, started, command, null, null);
             }
             found = true;
          }
@@ -469,6 +620,11 @@ class Compiler
 
          var tmpFile:String = null;
          var delayedFilename:String = null;
+         if (includesArgs!=null)
+         {
+            cleanTmp(includes);
+            args = args.concat(includesArgs);
+         }
 
          if (inFile.mEmbedName!=null)
          {
@@ -544,7 +700,7 @@ class Compiler
                {
                   putObjInPlace(made, obj_name, inFile, pchTimeStamp);
                   if (recorded)
-                     SameSecond.writeObjRecord(obj_name, inFile.getInputs());
+                     writeRecord(inFile, obj_name, started, command, includes, tmpFile);
                   inProgress.fileDone();
                }
             }
@@ -566,7 +722,7 @@ class Compiler
             }
             putObjInPlace(made, obj_name, inFile, pchTimeStamp);
             if (recorded)
-               SameSecond.writeObjRecord(obj_name, inFile.getInputs());
+               writeRecord(inFile, obj_name, started, command, includes, tmpFile);
             inProgress.fileDone();
          }
 
@@ -578,6 +734,22 @@ class Compiler
       }
 
       return obj_name;
+   }
+
+   // inIncludes: where the compiler wrote what it read, if it did
+   function writeRecord(inFile:File, inObj:String, inStarted:Float, inCommand:Array<String>, inIncludes:String, inSkip:String)
+   {
+      var known = saysIncludes(inFile);
+      var read:Array<String> = null;
+      if (known)
+      {
+         read = inIncludes==null ? null : readIncludes(inIncludes, inSkip);
+         // Cl.exe names no header that is in the precompiled one
+         var inPch = usesPch(inFile);
+         read = read==null || (inPch && mPchIncludes==null) ? inFile.mGroup.mHeaderDepends :
+                inPch ? read.concat(mPchIncludes) : read;
+      }
+      ObjRecord.write(inObj, inStarted, inCommand, inFile.getInputs(known), read);
    }
 
    public function createCompilerVersion()
@@ -785,6 +957,7 @@ class Compiler
       // One made when its headers had other dates is made again
       var usable = function() return complete() && (dates==null || readDates(dir + "/" + file + ".dates")==dates);
       mPCHRebuilt = false;
+      mPchIncludes = null;
       if (inGroup.isCached() || inReuseIfPossible)
       {
          if (usable())
@@ -835,8 +1008,17 @@ class Compiler
          args.push( inGroup.mPrecompiledHeaderDir + "/" + inGroup.mPrecompiledHeader + ".h" );
       }
 
+      // Kept for the records of the objects compiled with it, which are
+      //  outside the cache as it is
+      var includes = dir + "/includes";
+      var includesArgs = inGroup.isCached() ? null : getGroupIncludesArgs(inGroup.mCompilerFlags, includes);
+      if (includesArgs!=null)
+         args = includesArgs.concat(args);
+
       Log.info("Creating " + pch_name + "...", " - Precompile " + pch_name );
       var result = ProcessManager.runCommand("", mExe, args);
+      if (includesArgs!=null)
+         mPchIncludes = readIncludes(includes, dir + "/" + file + ".cpp");
       if (result!=0)
       {
          if (made!=dir)
