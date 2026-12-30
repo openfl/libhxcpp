@@ -1229,7 +1229,8 @@ inline static Float ValToFloat( const String &v ) { return v.raw_ptr() ? Dynamic
 inline static Float ValToFloat( hx::Object *v ) { return v ? v->__ToDouble() : 0; }
 inline static Float ValToFloat( const Dynamic &v ) { return v.mPtr ? v->__ToDouble() : 0.0; }
 
-inline static String ValToString( const bool &v ) { return v; }
+// By the constructor for a Bool, which is explicit: without it a Bool is an Int's 1 or 0
+inline static String ValToString( const bool &v ) { return String(v); }
 inline static String ValToString( const int &v ) { return String(v); }
 inline static String ValToString( const unsigned char &v ) { return String(v); }
 inline static String ValToString( const Float &v ) { return String(v); }

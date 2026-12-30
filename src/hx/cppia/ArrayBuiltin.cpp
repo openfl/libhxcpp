@@ -439,7 +439,7 @@ struct ArraySetter : public ArrayBuiltinBase
 
          if (destType!=etVoid && destType!=etNull)
          {
-            compiler->convert( value, rightHandType, inDest, destType );
+            compiler->convert( value, rightHandType, inDest, destType, isBoolInt() );
          }
       }
       else
