@@ -87,6 +87,92 @@ void *getArrayVTable(ArrayType inType)
    return vtables[inType];
 }
 
+void checkArrayType(hx::Object *inArray, ArrayType inType, bool inInt64s)
+{
+   // A host made of several modules can have a vtable of the same type in each
+   bool same = false;
+   switch(inType)
+   {
+      case arrBool: same = dynamic_cast<Array_obj<bool> *>(inArray); break;
+      case arrUnsignedChar: same = dynamic_cast<Array_obj<unsigned char> *>(inArray); break;
+      case arrInt: same = dynamic_cast<Array_obj<int> *>(inArray); break;
+      case arrFloat: same = dynamic_cast<Array_obj<Float> *>(inArray); break;
+      case arrFloat32: same = dynamic_cast<Array_obj<float> *>(inArray); break;
+      case arrString: same = dynamic_cast<Array_obj<String> *>(inArray); break;
+      case arrObject:
+         same = dynamic_cast<Array_obj<Dynamic> *>(inArray) ||
+                (inInt64s && dynamic_cast<Array_obj<cpp::Int64> *>(inArray));
+         break;
+      case arrAny: same = dynamic_cast<cpp::VirtualArray_obj *>(inArray); break;
+      case arrNotArray: break;
+   }
+   if (!same)
+      hx::BadCast();
+}
+
+// The array a blit to inDest copies from, converted as a cast to inType converts it: an
+//  object that is no array becomes one of no elements, which has none to copy
+static ArrayBase *blitSource(ArrayBase *inDest, hx::Object *inSource, ArrayType inType)
+{
+   if (inSource && *(void **)inSource!=*(void **)inDest)
+      inSource = DynamicToArrayType(inSource, inType);
+   return (ArrayBase *)inSource;
+}
+
+#ifdef CPPIA_JIT
+static hx::Object * SLJIT_FUNC array_check_type(hx::Object *inArray, int inType, int inInt64s)
+{
+   TRY_NATIVE
+   checkArrayType(inArray, (ArrayType)inType, inInt64s);
+   return inArray;
+   CATCH_NATIVE
+   return 0;
+}
+
+static hx::Object * SLJIT_FUNC array_get_object(hx::Object *inArray, int inIndex)
+{
+   TRY_NATIVE
+   checkArrayType(inArray, arrObject, true);
+   return inArray->__GetItem(inIndex).mPtr;
+   CATCH_NATIVE
+   return 0;
+}
+
+void genArrayTypeCheck(CppiaCompiler *compiler, const JitVal &inArray, ArrayType inType, bool inInt64s)
+{
+   genNullReferenceExceptionCheck(compiler, inArray);
+   JitReg array = isMemoryVal(inArray) ? sJitTemp0 : JitReg(inArray.reg0, jtPointer);
+   if (isMemoryVal(inArray))
+      compiler->move(array, inArray.as(jtPointer));
+   JumpId same = compiler->compare(cmpP_EQUAL, array.star(jtPointer,0), JitVal(getArrayVTable(inType)));
+   compiler->callNative( (void *)array_check_type, array.as(jtPointer), (int)inType, (int)inInt64s );
+   compiler->checkException();
+   // The call can use the register the array was in
+   if (!isMemoryVal(inArray))
+      compiler->move(array.as(jtPointer), sJitReturnReg.as(jtPointer));
+   compiler->comeFrom(same);
+}
+
+// The same check for an element's read or write, in two parts, so that an array that
+//  passes it jumps over nothing: a jump away on another vtable
+static JumpId genOtherArray(CppiaCompiler *compiler, JitReg inArray, void *inVTable)
+{
+   return compiler->compare(cmpP_NOT_EQUAL, inArray.star(jtPointer,0), JitVal(inVTable));
+}
+
+// and what follows where that lands, which loses the registers
+static void genCheckOtherArray(CppiaCompiler *compiler, const JitVal &inArray, ArrayType inType)
+{
+   compiler->callNative( (void *)array_check_type, inArray, (int)inType, (int)false );
+   compiler->checkException();
+}
+
+void ArrayBuiltinBase::genArrayCheck(CppiaCompiler *compiler, const JitVal &inArray, bool inInt64s)
+{
+   genArrayTypeCheck(compiler, inArray, arrayType, inInt64s);
+}
+#endif
+
 hx::Object *toArrayKind(hx::Object *inObject, ArrayType inType)
 {
    if (!inObject || inType==arrNotArray || *(void **)inObject==getArrayVTable(inType) || inObject->__GetType()!=vtArray)
@@ -107,6 +193,7 @@ ArrayBuiltinBase::ArrayBuiltinBase(CppiaExpr *inSrc, CppiaExpr *inThisExpr, Expr
    thisExpr = inThisExpr;
    args.swap(ioExpressions);
    arrayType = inType;
+   arrayVTable = getArrayVTable(inType);
 }
 const char *ArrayBuiltinBase::getName() { return "ArrayBuiltinBase"; }
 
@@ -157,10 +244,11 @@ static void SLJIT_FUNC array_resize(ArrayBase *inArray, int inSize)
 
 static void SLJIT_FUNC array_blit(JitMultiArg *inArgs)
 {
-   // this, inDestElement, inSourceArray, inSourceElement, inElementCount
+   // this, inDestElement, inSourceArray, inSourceElement, inElementCount, the ArrayType
    TRY_NATIVE
    ArrayBase *dest = (ArrayBase *)inArgs[0].obj;
-   dest->Blit( inArgs[1].ival, (ArrayBase *)inArgs[2].obj, inArgs[3].ival, inArgs[4].ival );
+   ArrayBase *source = blitSource(dest, inArgs[2].obj, (ArrayType)inArgs[5].ival);
+   dest->Blit( inArgs[1].ival, source, inArgs[3].ival, inArgs[4].ival );
    CATCH_NATIVE
 }
 
@@ -194,7 +282,7 @@ struct ArraySetter : public ArrayBuiltinBase
    {
       Array_obj<ELEM> *thisVal = reinterpret_cast<Array_obj<ELEM>*>(thisExpr->runObject(ctx));
       BCR_CHECK;
-      CPPIA_CHECK(thisVal);
+      checkArray(thisVal);
       int i = args[0]->runInt(ctx);
       BCR_CHECK;
       // On a copy, and the element found after: the right-hand side can grow
@@ -215,7 +303,7 @@ struct ArraySetter : public ArrayBuiltinBase
    {
       Array_obj<ELEM> *thisVal = reinterpret_cast<Array_obj<ELEM>*>(thisExpr->runObject(ctx));
       BCR_CHECK;
-      CPPIA_CHECK(thisVal);
+      checkArray(thisVal);
       int i = args[0]->runInt(ctx);
       BCR_CHECK;
       // On a copy, and the element found after: the right-hand side can grow
@@ -236,7 +324,7 @@ struct ArraySetter : public ArrayBuiltinBase
    {
       Array_obj<ELEM> *thisVal = reinterpret_cast<Array_obj<ELEM>*>(thisExpr->runObject(ctx));
       BCR_CHECK;
-      CPPIA_CHECK(thisVal);
+      checkArray(thisVal);
       int i = args[0]->runInt(ctx);
       BCR_CHECK;
       // On a copy, and the element found after: the right-hand side can grow
@@ -257,7 +345,7 @@ struct ArraySetter : public ArrayBuiltinBase
    {
       Array_obj<ELEM> *thisVal = reinterpret_cast<Array_obj<ELEM>*>(thisExpr->runObject(ctx));
       BCR_CHECK;
-      CPPIA_CHECK(thisVal);
+      checkArray(thisVal);
       int i = args[0]->runInt(ctx);
       BCR_CHECK;
       // On a copy, and the element found after: the right-hand side can grow
@@ -395,6 +483,9 @@ struct ArraySetter : public ArrayBuiltinBase
          // sJitTemp0 = this
          compiler->move(sJitTemp0, thisVal);
 
+         JumpId otherArray = genOtherArray(compiler, sJitTemp0, arrayVTable);
+         LabelId arrayOk = compiler->addLabel();
+
          // A negative index must not store - the unsigned length/alloc
          // compares below treat it as huge, the expand call is a no-op and
          // the store then lands before the buffer.  Compiled code drops the
@@ -421,8 +512,15 @@ struct ArraySetter : public ArrayBuiltinBase
 
          // length = index + 1
          compiler->add(sJitTemp0.star(jtInt, ArrayBase::lengthOffset()), sJitTemp1.as(jtInt), (int)1);
+         JumpId grown = compiler->jump();
 
+         compiler->comeFrom(otherArray);
+         genCheckOtherArray(compiler, thisVal, arrayType);
+         compiler->move(sJitTemp1, index);
+         compiler->move(sJitTemp0, thisVal);
+         compiler->jump(arrayOk);
 
+         compiler->comeFrom(grown);
          compiler->comeFrom(lengthOk);
 
          // sJitTemp0 = this,
@@ -488,7 +586,7 @@ struct ArraySetter : public ArrayBuiltinBase
          // this, inDestElement, index, value(right hand side)
          JitMultiArgs margs(compiler, 3);
          thisExpr->genCode(compiler, margs.arg(0,jtPointer), etObject);
-         genNullReferenceExceptionCheck(compiler, margs.arg(0,jtPointer));
+         genArrayCheck(compiler, margs.arg(0,jtPointer));
          args[0]->genCode(compiler, margs.arg(1,jtInt), etInt);
          args[1]->genCode(compiler, margs.arg(2,getJitType(rightHandType)), rightHandType);
 
@@ -649,7 +747,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM elem;
          runValue(elem,ctx,args[0]);
          BCR_CHECK;
@@ -660,21 +758,21 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToInt(thisVal->pop());
       }
       if (FUNC==afShift)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToInt(thisVal->shift());
       }
       if (FUNC==afContains)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM elem;
          runValue(elem,ctx,args[0]);
          BCR_CHECK;
@@ -684,7 +782,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM elem;
          runValue(elem,ctx,args[0]);
          BCR_CHECK;
@@ -694,7 +792,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM elem;
          runValue(elem,ctx,args[0]);
          BCR_CHECK;
@@ -706,7 +804,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM elem;
          runValue(elem,ctx,args[0]);
          BCR_CHECK;
@@ -714,11 +812,13 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          BCR_CHECK;
          return thisVal->lastIndexOf(elem, start);
       }
+      if (FUNC==af__get && (ExprType)ExprTypeOf<ELEM>::value==etObject)
+         return ValToInt(Dynamic(runObject(ctx)));
       if (FUNC==af__get)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int idx = args[0]->runInt(ctx);
          BCR_CHECK;
          return ValToInt(thisVal->__get(idx));
@@ -727,7 +827,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int i = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM elem;
@@ -744,7 +844,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int idx = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM &elem = thisVal->Item(idx);
@@ -765,28 +865,30 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToFloat(thisVal->pop());
       }
       if (FUNC==afShift)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToFloat(thisVal->shift());
       }
+      if (FUNC==af__get && (ExprType)ExprTypeOf<ELEM>::value==etObject)
+         return ValToFloat(Dynamic(runObject(ctx)));
       if (FUNC==af__get)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToFloat(thisVal->__get(args[0]->runInt(ctx)));
       }
       if (FUNC==af__set)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int i = args[0]->runInt(ctx);
          ELEM elem;
          runValue(elem,ctx,args[1]);
@@ -801,7 +903,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       if (FUNC==af__crement)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM &elem = thisVal->Item(args[0]->runInt(ctx));
 
          Float result = ValToFloat(CREMENT::run(elem));
@@ -825,21 +927,23 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToString(thisVal->pop());
       }
       if (FUNC==afShift)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return ValToString(thisVal->shift());
       }
+      if (FUNC==af__get && (ExprType)ExprTypeOf<ELEM>::value==etObject)
+         return ValToString(Dynamic(runObject(ctx)));
       if (FUNC==af__get)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int idx = args[0]->runInt(ctx);
          BCR_CHECK;
          return ValToString(thisVal->__get(idx));
@@ -848,7 +952,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int i = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM elem;
@@ -864,7 +968,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int idx = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM &elem = thisVal->Item(idx);
@@ -881,7 +985,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal, true);
          String space = args[0]->runString(ctx);
          BCR_CHECK;
          return thisVal->join(space);
@@ -891,7 +995,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal, true);
          return thisVal->toString();
       }
 
@@ -908,7 +1012,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal, true);
          int idx = args[0]->runInt(ctx);
          BCR_CHECK;
          return thisVal->__GetItem(idx).mPtr;
@@ -917,7 +1021,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int i = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM elem;
@@ -934,7 +1038,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int idx = args[0]->runInt(ctx);
          BCR_CHECK;
          ELEM &elem = thisVal->Item(idx);
@@ -951,14 +1055,14 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return Dynamic(thisVal->pop()).mPtr;
       }
       if (FUNC==afShift)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return Dynamic(thisVal->shift()).mPtr;
       }
 
@@ -967,23 +1071,25 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          Array_obj<ELEM> *inVal = (Array_obj<ELEM>*)args[0]->runObject(ctx);
          BCR_CHECK;
+         if (inVal)
+            checkArray(inVal);
          return thisVal->concat(inVal).mPtr;
       }
       if (FUNC==afCopy)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return thisVal->copy().mPtr;
       }
       if (FUNC==afSplice)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int pos = args[0]->runInt(ctx);
          BCR_CHECK;
          int end = args[1]->runInt(ctx);
@@ -994,7 +1100,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int pos = args[0]->runInt(ctx);
          BCR_CHECK;
          hx::Object *end = args[1]->runObject(ctx);
@@ -1006,7 +1112,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          // TODO - maybe make this more efficient
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          Dynamic func = args[0]->runObject(ctx);
          BCR_CHECK;
 #if (HXCPP_API_LEVEL>=500)
@@ -1020,7 +1126,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          Dynamic func = args[0]->runObject(ctx);
          BCR_CHECK;
          return thisVal->filter(func).mPtr;
@@ -1030,14 +1136,14 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return thisVal->iterator().mPtr;
       }
       if (FUNC==afKeyValueIterator)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_CHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          return thisVal->keyValueIterator().mPtr;
       }
 
@@ -1058,21 +1164,21 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          thisVal->pop();
       }
       if (FUNC==afShift)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          thisVal->shift();
       }
       if (FUNC==af__set)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int i = args[0]->runInt(ctx);
          BCR_VCHECK;
          ELEM elem;
@@ -1089,7 +1195,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int idx = args[0]->runInt(ctx);
          BCR_VCHECK;
          ELEM &elem = thisVal->Item(idx);
@@ -1116,14 +1222,14 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
-         thisVal->reverse();
+         checkArray(thisVal, true);
+         thisVal->__reverse();
       }
       if (FUNC==afSort)
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          Dynamic func = args[0]->runObject(ctx);
          BCR_VCHECK;
          thisVal->sort(func);
@@ -1132,7 +1238,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int pos = args[0]->runInt(ctx);
          BCR_VCHECK;
          ELEM elem;
@@ -1144,7 +1250,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          ELEM elem;
          runValue(elem,ctx,args[0]);
          BCR_VCHECK;
@@ -1154,7 +1260,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal, true);
          int size = args[0]->runInt(ctx);
          BCR_VCHECK;
          thisVal->__SetSizeExact(size);
@@ -1164,7 +1270,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM>*)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal, true);
          int size = args[0]->runInt(ctx);
          BCR_VCHECK;
          thisVal->resize(size);
@@ -1175,16 +1281,16 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       {
          Array_obj<ELEM> *thisVal = (Array_obj<ELEM> *)thisExpr->runObject(ctx);
          BCR_VCHECK;
-         CPPIA_CHECK(thisVal);
+         checkArray(thisVal);
          int destElem = args[0]->runInt(ctx);
          BCR_VCHECK;
-         Dynamic srcArray = args[1]->runObject(ctx);
+         hx::Object *srcArray = args[1]->runObject(ctx);
          BCR_VCHECK;
          int srcElem = args[2]->runInt(ctx);
          BCR_VCHECK;
          int elemCount = args[3]->runInt(ctx);
          BCR_VCHECK;
-         thisVal->blit(destElem, srcArray, srcElem, elemCount);
+         thisVal->Blit(destElem, blitSource(thisVal, srcArray, arrayType), srcElem, elemCount);
          return;
       }
    }
@@ -1402,7 +1508,8 @@ struct ArrayBuiltin : public ArrayBuiltinBase
 
    static void SLJIT_FUNC runReverse( Array_obj<ELEM> *inArray )
    {
-      inArray->reverse();
+      // The array's own, as Int64s take twice the room of objects on 32-bit
+      inArray->__reverse();
    }
 
    static hx::Object *SLJIT_FUNC runConcat( Array_obj<ELEM> *inArray, Array_obj<ELEM> *inOther )
@@ -1410,6 +1517,8 @@ struct ArrayBuiltin : public ArrayBuiltinBase
       // A null array to append throws: the exception becomes the script's
       //  pending one, which the code after the call checks
       TRY_NATIVE
+      if (inOther)
+         checkArrayType(inOther, (ArrayType)ArrayTypeOf<ELEM>::value);
       return inArray->concat(inOther).mPtr;
       CATCH_NATIVE
       return 0;
@@ -1473,7 +1582,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          case afPush:
             {
                thisExpr->genCode(compiler, sJitTemp0, etObject);
-               genNullReferenceExceptionCheck(compiler, sJitTemp0);
+               genArrayCheck(compiler, sJitTemp0);
 
                JitTemp arrayThis(compiler,jtPointer);
                compiler->move(arrayThis, sJitTemp0);
@@ -1567,7 +1676,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                JitTemp tempVal(compiler, elemType);
 
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
                args[0]->genCode(compiler, index, etInt);
                args[1]->genCode(compiler, tempVal, elemType);
 
@@ -1678,12 +1787,16 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler,jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               bool boxed = destType==etObject && (ExprType)ExprTypeOf<ELEM>::value!=etObject;
+               if (boxed || destType==etNull || destType==etVoid)
+                  genArrayCheck(compiler, thisVal, true);
+               else
+                  genNullReferenceExceptionCheck(compiler, thisVal);
 
                // An Int, Float, Bool or String element is boxed as __GetItem boxes it.
                //  An object array's element already is the object, so it is read in
                //  place below, as __GetItem reads it
-               if (destType==etObject && (ExprType)ExprTypeOf<ELEM>::value!=etObject)
+               if (boxed)
                {
                   args[0]->genCode(compiler, sJitArg1, etInt);
                   compiler->callNative((void *)objGetIndex, thisVal, sJitArg1.as(jtInt));
@@ -1700,6 +1813,8 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                // sJitTemp1 = this
                compiler->move(sJitTemp1, thisVal);
 
+               JumpId otherArray = genOtherArray(compiler, sJitTemp1, arrayVTable);
+               LabelId arrayOk = compiler->addLabel();
 
                // Check length, for an unsafe get too: Vector and Bytes.fastGet
                //  pass on any position a script gives them
@@ -1717,6 +1832,27 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                else
                   compiler->returnNull(inDest, destType);
                JumpId writtenNull = compiler->jump();
+
+               compiler->comeFrom(otherArray);
+               JumpId gotOther = 0;
+               if (elemType==etObject)
+               {
+                  // The array itself gives the element, an Int64 boxed
+                  compiler->move(sJitArg1.as(jtInt), sJitTemp0.as(jtInt));
+                  compiler->callNative( (void *)array_get_object, thisVal, sJitArg1.as(jtInt) );
+                  compiler->checkException();
+                  compiler->convertReturnReg(etObject, inDest, destType);
+                  gotOther = compiler->jump();
+               }
+               else
+               {
+                  JitTemp index(compiler,jtInt);
+                  compiler->move(index, sJitTemp0.as(jtInt));
+                  genCheckOtherArray(compiler, thisVal, arrayType);
+                  compiler->move(sJitTemp0.as(jtInt), index);
+                  compiler->move(sJitTemp1, thisVal);
+                  compiler->jump(arrayOk);
+               }
 
                compiler->comeFrom(lengthOk);
 
@@ -1791,6 +1927,8 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                   printf("Unknown element size\n");
                }
                compiler->comeFrom(writtenNull);
+               if (elemType==etObject)
+                  compiler->comeFrom(gotOther);
 
                break;
             }
@@ -1801,7 +1939,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler, jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
 
                ExprType elemType = (ExprType)ExprTypeOf<ELEM>::value;
                JitTemp val(compiler,getJitType(elemType));
@@ -1819,7 +1957,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
 
                // sJitTemp1 = this
                thisExpr->genCode(compiler, sJitTemp1.as(jtPointer), etObject);
-               genNullReferenceExceptionCheck(compiler, sJitTemp1.as(jtPointer));
+               genArrayCheck(compiler, sJitTemp1.as(jtPointer));
                // sJitTemp0 = length
                compiler->move( sJitTemp0.as(jtInt), sJitTemp1.star(jtInt, ArrayBase::lengthOffset()) );
 
@@ -1941,7 +2079,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler, jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
                args[0]->genCode(compiler, sJitTemp1, etObject);
                compiler->callNative( (void *)runSort, thisVal, sJitTemp1 );
                compiler->checkException();
@@ -1954,7 +2092,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
                JitTemp thisVal(compiler, jtPointer);
                JitTemp value(compiler, jtString);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal, true);
                args[0]->genCode(compiler, value, etString);
                compiler->callNative( (void *)runJoin, thisVal, value );
                compiler->checkException();
@@ -1967,7 +2105,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler, jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
 
                ExprType elemType = (ExprType)ExprTypeOf<ELEM>::value;
                JitTemp val(compiler,getJitType(elemType));
@@ -1984,7 +2122,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler, jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
 
                ExprType elemType = (ExprType)ExprTypeOf<ELEM>::value;
                JitTemp val(compiler,getJitType(elemType));
@@ -2003,7 +2141,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler, jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
 
                ExprType elemType = (ExprType)ExprTypeOf<ELEM>::value;
                JitTemp val(compiler,getJitType(elemType));
@@ -2022,7 +2160,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          case afIterator:
             {
                thisExpr->genCode(compiler, sJitTemp0, etObject);
-               genNullReferenceExceptionCheck(compiler, sJitTemp0);
+               genArrayCheck(compiler, sJitTemp0);
                compiler->callNative( (void *)runGetIteratator, sJitTemp0.as(jtPointer) );
                compiler->convertReturnReg(etObject, inDest, destType);
                break;
@@ -2030,7 +2168,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          case afKeyValueIterator:
             {
                thisExpr->genCode(compiler, sJitTemp0, etObject);
-               genNullReferenceExceptionCheck(compiler, sJitTemp0);
+               genArrayCheck(compiler, sJitTemp0);
                compiler->callNative( (void *)runGetKeyValueIteratator, sJitTemp0.as(jtPointer) );
                compiler->convertReturnReg(etObject, inDest, destType);
                break;
@@ -2041,7 +2179,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler, jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
 
                JitTemp pos(compiler, jtInt);
                args[0]->genCode(compiler, pos, etInt);
@@ -2059,7 +2197,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler,jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
                args[0]->genCode(compiler, sJitArg1.as(jtPointer), etObject);
                compiler->callNative( (void *)runConcat, thisVal, sJitArg1.as(jtPointer));
                compiler->checkException();
@@ -2072,7 +2210,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler,jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal, true);
                args[0]->genCode(compiler, sJitArg1.as(jtInt), etInt);
                compiler->callNative( (void *)array_set_size_exact, thisVal, sJitArg1.as(jtInt));
                compiler->checkException();
@@ -2083,7 +2221,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
                JitTemp thisVal(compiler,jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal, true);
                args[0]->genCode(compiler, sJitArg1.as(jtInt), etInt);
                compiler->callNative( (void *)array_resize, thisVal, sJitArg1.as(jtInt));
                compiler->checkException();
@@ -2093,14 +2231,15 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          // Array<ELEM>
          case afBlit:
             {
-               // this, inDestElement, inSourceArray, inSourceElement, inElementCount
-               JitMultiArgs fargs(compiler, 5);
+               // this, inDestElement, inSourceArray, inSourceElement, inElementCount, the ArrayType
+               JitMultiArgs fargs(compiler, 6);
                thisExpr->genCode(compiler, fargs.arg(0,jtPointer), etObject);
-               genNullReferenceExceptionCheck(compiler, fargs.arg(0,jtPointer));
+               genArrayCheck(compiler, fargs.arg(0,jtPointer));
                args[0]->genCode(compiler, fargs.arg(1,jtInt), etInt);
                args[1]->genCode(compiler, fargs.arg(2,jtPointer), etObject);
                args[2]->genCode(compiler, fargs.arg(3,jtInt), etInt);
                args[3]->genCode(compiler, fargs.arg(4,jtInt), etInt);
+               compiler->move(fargs.arg(5,jtInt), (int)arrayType);
                compiler->callNative( (void *)array_blit, fargs );
                compiler->checkException();
                break;
@@ -2114,7 +2253,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
 
                JitTemp thisVal(compiler,jtPointer);
                thisExpr->genCode(compiler, thisVal, etObject);
-               genNullReferenceExceptionCheck(compiler, thisVal);
+               genArrayCheck(compiler, thisVal);
 
                // sJitTemp0 = index
                args[0]->genCode(compiler, sJitTemp1, etInt);
@@ -2152,14 +2291,14 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          // Array<ELEM>
          case afReverse:
             thisExpr->genCode(compiler, sJitArg0.as(jtPointer), etObject);
-            genNullReferenceExceptionCheck(compiler, sJitArg0.as(jtPointer));
+            genArrayCheck(compiler, sJitArg0.as(jtPointer), true);
             compiler->callNative( (void *)runReverse, sJitArg0.as(jtPointer) );
             break;
 
          // Array<ELEM>
          case afShift:
             thisExpr->genCode(compiler, sJitArg0.as(jtPointer), etObject);
-            genNullReferenceExceptionCheck(compiler, sJitArg0.as(jtPointer));
+            genArrayCheck(compiler, sJitArg0.as(jtPointer));
             compiler->callNative( (void *)runShift, sJitArg0.as(jtPointer) );
             compiler->convertReturnReg(etObject, inDest, destType, isBoolElem() );
             break;
@@ -2170,7 +2309,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
             JitTemp thisVal(compiler,jtPointer);
             thisExpr->genCode(compiler, thisVal, etObject);
-            genNullReferenceExceptionCheck(compiler, thisVal);
+            genArrayCheck(compiler, thisVal);
 
             JitTemp pos(compiler,jtInt);
             args[0]->genCode(compiler, pos, etInt);
@@ -2189,7 +2328,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
             JitTemp thisVal(compiler,jtPointer);
             thisExpr->genCode(compiler, thisVal, etObject);
-            genNullReferenceExceptionCheck(compiler, thisVal);
+            genArrayCheck(compiler, thisVal);
 
             JitTemp pos(compiler,jtInt);
             args[0]->genCode(compiler, pos, etInt);
@@ -2211,7 +2350,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          // Array<ELEM>
          case afToString:
             thisExpr->genCode(compiler, sJitArg0, etObject);
-            genNullReferenceExceptionCheck(compiler, sJitArg0);
+            genArrayCheck(compiler, sJitArg0, true);
             if (destType==etString)
             {
                compiler->callNative( (void *)runToString, sJitArg0, inDest);
@@ -2230,7 +2369,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
          // Array<ELEM>
          case afCopy:
             thisExpr->genCode(compiler, sJitArg0, etObject);
-            genNullReferenceExceptionCheck(compiler, sJitArg0);
+            genArrayCheck(compiler, sJitArg0);
             compiler->callNative( (void *)runCopy, sJitArg0);
             compiler->convertReturnReg(etObject, inDest, destType );
             break;
@@ -2241,7 +2380,7 @@ struct ArrayBuiltin : public ArrayBuiltinBase
             {
             JitTemp thisVal(compiler,jtPointer);
             thisExpr->genCode(compiler, thisVal, etObject);
-            genNullReferenceExceptionCheck(compiler, thisVal);
+            genArrayCheck(compiler, thisVal);
             args[0]->genCode(compiler, sJitArg1.as(jtPointer), etObject);
 
             compiler->callNative( (void *)runProcess, thisVal, sJitArg1.as(jtPointer));

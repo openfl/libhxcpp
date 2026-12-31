@@ -23,11 +23,13 @@ CppiaAdoptInstances: threads (std::thread, which needs a pthreads build)
 CppiaAdoptLayouts: compares the cppia JIT, which Emscripten has not
 CppiaArrayAccess: its host is the first --next section, which -D emscripten does not reach
 CppiaArrayStorage: its host is the first --next section, which -D emscripten does not reach
+CppiaArrayTypes: its host is the first --next section, which -D emscripten does not reach
 CppiaBreakpoints: threads
 CppiaBytesBufferBounds: its host is the first --next section, which -D emscripten does not reach
 CppiaCheckPointer: its host is the first --next section, which -D emscripten does not reach
 CppiaClosureCaptures: its host is the first --next section, which -D emscripten does not reach
 CppiaDynamicBoxes: its host is the first --next section, which -D emscripten does not reach
+CppiaDynamicSwitch: its host is the first --next section, which -D emscripten does not reach
 CppiaHostArgs: processes
 CppiaHostCatchStack: its host is the first --next section, which -D emscripten does not reach
 CppiaHostClosureCalls: its host is the first --next section, which -D emscripten does not reach
@@ -46,6 +48,7 @@ CppiaLazyJit: threads, and Emscripten has no cppia JIT
 CppiaMalformedLoads: compares the cppia JIT, which Emscripten has not
 CppiaModuleFree: threads
 CppiaModuleRetained: threads
+CppiaNestedArrays: its host is the first --next section, which -D emscripten does not reach
 CppiaNullDynamicArray: its host is the first --next section, which -D emscripten does not reach, and it runs the script under the JIT too, and Emscripten has no cppia JIT
 CppiaPrivateClassCalls: its host is the first --next section, which -D emscripten does not reach
 CppiaStackSize: threads (std::thread, which needs a pthreads build)

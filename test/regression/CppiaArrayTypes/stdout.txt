@@ -1,0 +1,172 @@
+interpreted, pairs
+  bytes as bools: true, null, null, 4
+  bytes as ints: 1, null, null, 4
+  bytes as singles: 1, null, null, 4
+  bytes as floats: 1, null, null, 4
+  bytes as strings: 1, null, null, 4
+  bytes as items: 1, null, null, 4
+  bools as bytes: 0, null, null, 4
+  bools as ints: 0, null, null, 4
+  bools as singles: 0, null, null, 4
+  bools as floats: 0, null, null, 4
+  bools as strings: 0, null, null, 4
+  bools as items: 0, null, null, 4
+  ints as bytes: 1, null, null, 4
+  ints as bools: true, null, null, 4
+  ints as singles: 1, null, null, 4
+  ints as floats: 1, null, null, 4
+  ints as strings: 1, null, null, 4
+  ints as items: 1, null, null, 4
+  singles as bytes: 1, null, null, 4
+  singles as bools: true, null, null, 4
+  singles as ints: 1, null, null, 4
+  singles as floats: 1, null, null, 4
+  singles as strings: 1, null, null, 4
+  singles as items: 1, null, null, 4
+  floats as bytes: 1, null, null, 4
+  floats as bools: true, null, null, 4
+  floats as ints: 1, null, null, 4
+  floats as singles: 1, null, null, 4
+  floats as strings: 1, null, null, 4
+  floats as items: 1, null, null, 4
+  strings as bytes: 0, null, null, 4
+  strings as bools: false, null, null, 4
+  strings as ints: 0, null, null, 4
+  strings as singles: 0, null, null, 4
+  strings as floats: 0, null, null, 4
+  strings as items: 0, null, null, 4
+  items as bytes: 0, null, null, 4
+  items as bools: false, null, null, 4
+  items as ints: 0, null, null, 4
+  items as singles: 0, null, null, 4
+  items as floats: 0, null, null, 4
+  items as strings: 0, null, null, 4
+  0 of 42 pairs refused
+  bytes: 1, null, null, 4
+  bools: false, null, null, 4
+  ints: 1, null, null, 4
+  singles: 1.5, null, null, 4
+  floats: 1.5, null, null, 4
+  strings: in, null, null, 4
+  items: in, null, null, 4
+  bytes as dynamics: 1, null, null, 4
+  bools as dynamics: 0, null, null, 4
+  ints as dynamics: 1, null, null, 4
+  singles as dynamics: 1, null, null, 4
+  floats as dynamics: 1, null, null, 4
+  strings as dynamics: 0, null, null, 4
+  items as dynamics: 0, null, null, 4
+  dynamics as ints: 1, null, null, 4
+  dynamics as floats: 1.5, null, null, 4
+interpreted, calls
+  bytes as floats: a[i]: passed, a[i] = v: passed, a[i] = v as a value: passed, a[i] = v past the end: passed, a[i] += v: passed, a[i] /= v: passed, a[i]++: passed, --a[i]: passed, unsafeGet: passed, unsafeSet: passed, setSize: passed, blit: passed, length: passed, push: passed, pop: passed, shift: passed, unshift: passed, insert: passed, remove: passed, contains: passed, indexOf: passed, lastIndexOf: passed, concat: passed, concat to: passed, copy: passed, slice: passed, splice: passed, reverse: passed, sort: passed, join: passed, toString: passed, resize: passed, map: passed, filter: passed, iterator: passed, keyValueIterator: passed, for in: passed
+  items as floats: a[i]: passed, a[i] = v: passed, a[i] = v as a value: passed, a[i] = v past the end: passed, a[i] += v: passed, a[i] /= v: passed, a[i]++: passed, --a[i]: passed, unsafeGet: passed, unsafeSet: passed, setSize: passed, blit: passed, length: passed, push: passed, pop: passed, shift: passed, unshift: passed, insert: passed, remove: passed, contains: passed, indexOf: passed, lastIndexOf: passed, concat: passed, concat to: passed, copy: passed, slice: passed, splice: passed, reverse: passed, sort: passed, join: passed, toString: passed, resize: passed, map: passed, filter: passed, iterator: passed, keyValueIterator: passed, for in: passed
+  floats: 37 calls, all passed
+  strings as bytes: get byte: passed, get i16: passed, get ui16: passed, get i32: passed, get ui32: passed, get float: passed, set byte: passed, set i16: passed, set ui16: passed, set i32: passed, set ui32: passed, set float: passed
+  bytes: 12 calls, all passed
+  an item as floats: 37 calls, all refused
+  a blit from bytes to floats: 1 calls, all passed
+  a blit from strings to floats: 1 calls, all passed
+  a blit from an item to floats: blit from: blit out of bounds
+  int64s, length: 3
+  int64s, a[i]: 2
+  int64s, a[i] as a String: 2
+  int64s, a[i] past the end: 0
+  int64s, for in: 1 2 3
+  int64s, join: 1 2 3
+  int64s, toString: [1,2,3]
+  int64s, reverse: [3,2,1]
+  int64s, resize: [1,2]
+  int64s, setSize: [1,2,3,0]
+  int64s, blit from: 7 2 3
+  int64s, a[i] = v: Invalid Cast
+  int64s, push: Invalid Cast
+  int64s, pop: Invalid Cast
+  int64s, copy: Invalid Cast
+  int64s, indexOf: Invalid Cast
+jit, pairs
+  bytes as bools: true, null, null, 4
+  bytes as ints: 1, null, null, 4
+  bytes as singles: 1, null, null, 4
+  bytes as floats: 1, null, null, 4
+  bytes as strings: 1, null, null, 4
+  bytes as items: 1, null, null, 4
+  bools as bytes: 0, null, null, 4
+  bools as ints: 0, null, null, 4
+  bools as singles: 0, null, null, 4
+  bools as floats: 0, null, null, 4
+  bools as strings: 0, null, null, 4
+  bools as items: 0, null, null, 4
+  ints as bytes: 1, null, null, 4
+  ints as bools: true, null, null, 4
+  ints as singles: 1, null, null, 4
+  ints as floats: 1, null, null, 4
+  ints as strings: 1, null, null, 4
+  ints as items: 1, null, null, 4
+  singles as bytes: 1, null, null, 4
+  singles as bools: true, null, null, 4
+  singles as ints: 1, null, null, 4
+  singles as floats: 1, null, null, 4
+  singles as strings: 1, null, null, 4
+  singles as items: 1, null, null, 4
+  floats as bytes: 1, null, null, 4
+  floats as bools: true, null, null, 4
+  floats as ints: 1, null, null, 4
+  floats as singles: 1, null, null, 4
+  floats as strings: 1, null, null, 4
+  floats as items: 1, null, null, 4
+  strings as bytes: 0, null, null, 4
+  strings as bools: false, null, null, 4
+  strings as ints: 0, null, null, 4
+  strings as singles: 0, null, null, 4
+  strings as floats: 0, null, null, 4
+  strings as items: 0, null, null, 4
+  items as bytes: 0, null, null, 4
+  items as bools: false, null, null, 4
+  items as ints: 0, null, null, 4
+  items as singles: 0, null, null, 4
+  items as floats: 0, null, null, 4
+  items as strings: 0, null, null, 4
+  0 of 42 pairs refused
+  bytes: 1, null, null, 4
+  bools: false, null, null, 4
+  ints: 1, null, null, 4
+  singles: 1.5, null, null, 4
+  floats: 1.5, null, null, 4
+  strings: in, null, null, 4
+  items: in, null, null, 4
+  bytes as dynamics: 1, null, null, 4
+  bools as dynamics: 0, null, null, 4
+  ints as dynamics: 1, null, null, 4
+  singles as dynamics: 1, null, null, 4
+  floats as dynamics: 1, null, null, 4
+  strings as dynamics: 0, null, null, 4
+  items as dynamics: 0, null, null, 4
+  dynamics as ints: 1, null, null, 4
+  dynamics as floats: 1.5, null, null, 4
+jit, calls
+  bytes as floats: a[i]: passed, a[i] = v: passed, a[i] = v as a value: passed, a[i] = v past the end: passed, a[i] += v: passed, a[i] /= v: passed, a[i]++: passed, --a[i]: passed, unsafeGet: passed, unsafeSet: passed, setSize: passed, blit: passed, length: passed, push: passed, pop: passed, shift: passed, unshift: passed, insert: passed, remove: passed, contains: passed, indexOf: passed, lastIndexOf: passed, concat: passed, concat to: passed, copy: passed, slice: passed, splice: passed, reverse: passed, sort: passed, join: passed, toString: passed, resize: passed, map: passed, filter: passed, iterator: passed, keyValueIterator: passed, for in: passed
+  items as floats: a[i]: passed, a[i] = v: passed, a[i] = v as a value: passed, a[i] = v past the end: passed, a[i] += v: passed, a[i] /= v: passed, a[i]++: passed, --a[i]: passed, unsafeGet: passed, unsafeSet: passed, setSize: passed, blit: passed, length: passed, push: passed, pop: passed, shift: passed, unshift: passed, insert: passed, remove: passed, contains: passed, indexOf: passed, lastIndexOf: passed, concat: passed, concat to: passed, copy: passed, slice: passed, splice: passed, reverse: passed, sort: passed, join: passed, toString: passed, resize: passed, map: passed, filter: passed, iterator: passed, keyValueIterator: passed, for in: passed
+  floats: 37 calls, all passed
+  strings as bytes: get byte: passed, get i16: passed, get ui16: passed, get i32: passed, get ui32: passed, get float: passed, set byte: passed, set i16: passed, set ui16: passed, set i32: passed, set ui32: passed, set float: passed
+  bytes: 12 calls, all passed
+  an item as floats: 37 calls, all refused
+  a blit from bytes to floats: 1 calls, all passed
+  a blit from strings to floats: 1 calls, all passed
+  a blit from an item to floats: blit from: blit out of bounds
+  int64s, length: 3
+  int64s, a[i]: 2
+  int64s, a[i] as a String: 2
+  int64s, a[i] past the end: 0
+  int64s, for in: 1 2 3
+  int64s, join: 1 2 3
+  int64s, toString: [1,2,3]
+  int64s, reverse: [3,2,1]
+  int64s, resize: [1,2]
+  int64s, setSize: [1,2,3,0]
+  int64s, blit from: 7 2 3
+  int64s, a[i] = v: Invalid Cast
+  int64s, push: Invalid Cast
+  int64s, pop: Invalid Cast
+  int64s, copy: Invalid Cast
+  int64s, indexOf: Invalid Cast
